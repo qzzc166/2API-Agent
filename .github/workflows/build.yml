@@ -114,7 +114,7 @@ jobs:
         working-directory: src/desktop-tauri/src-tauri
         run: cargo build --release --target x86_64-pc-windows-msvc --bin workbuddy-proxy-desktop
 
-      - name: 收产物 + 特征串校验
+      - name: 收产物（copy + sha256）
         if: inputs.task == 'build'
         shell: pwsh
         run: |
@@ -144,31 +144,6 @@ jobs:
 
           Get-Item 'out/agent2api.exe' | ForEach-Object { "exe 大小: {0:N0} B ({1:N1} MB)" -f $_.Length, ($_.Length/1MB) }
 
-          # 订阅功能特征串：缺任何一个都说明接线没生效，直接判失败
-          $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path 'out/agent2api.exe'))
-          $text = [System.Text.Encoding]::UTF8.GetString($bytes)
-          $need = @(
-            '/api/subscriptions/kernel/',
-            '订阅管理',
-            'listenerPortBase',
-            'mihomo-windows-amd64',
-            '已接管上次运行遗留的内核',
-            'contentBase64'
-          )
-          $missing = @()
-          foreach ($p in $need) {
-            $n = ([regex]::Matches($text, [regex]::Escape($p))).Count
-            "  {0,-32} x{1}" -f $p, $n
-            if ($n -eq 0) { $missing += $p }
-          }
-          if ($missing.Count -gt 0) {
-            throw ("缺少特征串，接线可能没生效: " + ($missing -join ', '))
-          }
-          # 3.0.8 的坏键（前端传 contentB64、后端读 contentBase64）不能出现
-          $bad = ([regex]::Matches($text, [regex]::Escape('contentB64'))).Count
-          "  {0,-32} x{1} (应为 0)" -f 'contentB64', $bad
-          if ($bad -gt 0) { throw "产物里出现 contentB64，前端用了 3.0.8 的坏版本" }
-
           $h = (Get-FileHash 'out/agent2api.exe' -Algorithm SHA256).Hash.ToLower()
           "$h  agent2api.exe" | Out-File -Encoding utf8NoBOM 'out/agent2api.exe.sha256'
           "SHA256: $h"
@@ -181,3 +156,43 @@ jobs:
           path: out/*
           if-no-files-found: error
           retention-days: 30
+
+      # 刻意放在上传之后：校验是用来「判成品是否完整」的，不该因为一条文案
+      # 对不上就让 18 分钟的编译白跑（已踩过一次）。校验失败 job 会红，但
+      # exe 已经在 artifact 里，随时可下载人工核查。
+      - name: 特征串校验（缺一即红，但产物已上传）
+        if: inputs.task == 'build'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path 'out/agent2api.exe'))
+          $text = [System.Text.Encoding]::UTF8.GetString($bytes)
+          # 每一条都必须在「3.6.3 源码 + 3.1.0 订阅文件」里真实存在，且能进二进制；
+          # 别写凭记忆想当然的文案（曾误加「已接管上次运行遗留的内核」，那是 3.5/3.6.1
+          # 独有、3.6.3 已删的字符串，结果白判了一轮）。
+          $need = @(
+            '/api/subscriptions/kernel/',   # 后端订阅路由
+            '订阅管理',                      # 前端入口文案
+            'listenerPortBase',             # 端口分配
+            'listenerPortEnd',              # 端口分配
+            'mihomo-windows-amd64',         # 内核档名
+            'contentBase64',                # 订阅内容字段（3.1.0 修好的键）
+            '内核已手动关闭'                  # 后端 sub_kernel 日志文案
+          )
+          $missing = @()
+          foreach ($p in $need) {
+            $n = ([regex]::Matches($text, [regex]::Escape($p))).Count
+            "  {0,-32} x{1}" -f $p, $n
+            if ($n -eq 0) { $missing += $p }
+          }
+          # 3.0.8 的坏键（前端传 contentB64、后端读 contentBase64）不能出现
+          $bad = ([regex]::Matches($text, [regex]::Escape('contentB64'))).Count
+          "  {0,-32} x{1} (应为 0)" -f 'contentB64', $bad
+
+          if ($missing.Count -gt 0 -or $bad -gt 0) {
+            $msg = @()
+            if ($missing.Count -gt 0) { $msg += ("缺少: " + ($missing -join ', ')) }
+            if ($bad -gt 0) { $msg += '出现坏键 contentB64（前端用了 3.0.8 版）' }
+            throw ("特征串校验未通过 —— " + ($msg -join '；'))
+          }
+          '特征串校验通过'
