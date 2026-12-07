@@ -1,0 +1,167 @@
+name: build-sub
+
+# 官方上游 + 恢复的「代理订阅管理」→ Windows exe。
+#
+# 仓库里**不放上游源码**，只放 patches/ 里那一条补丁：每次运行时现拉上游 tag，
+# 打上补丁再编。升级上游只改一个 upstream_ref，不用重推 2600 个文件。
+#
+# 为什么要在线编：本机是双核机械盘，Tauri 全量编译要几小时；GitHub Actions 的
+# windows-latest 是 4 核 16G SSD，一次 25~40 分钟。
+#
+# 两档任务：
+#   · check —— 只跑 cargo check，5~10 分钟。改完接线先探错，别一上来就 full build。
+#   · build —— 出 exe，并在上传前校验订阅功能的特征串（缺一个就失败）。
+#
+# 产物：artifact `agent2api-<ref>-sub`，内含 agent2api.exe + .sha256。
+
+on:
+  workflow_dispatch:
+    inputs:
+      task:
+        description: 'check = 只查编译错误；build = 出 exe'
+        type: choice
+        options:
+          - check
+          - build
+        default: check
+        required: true
+      upstream_ref:
+        description: '上游 tag / 分支（默认 v3.6.3）'
+        type: string
+        default: v3.6.3
+        required: false
+  push:
+    branches: [main]
+    paths:
+      - 'patches/**'
+      - '.github/workflows/build.yml'
+
+concurrency:
+  group: build-sub-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_REPO: aimod-cc/Agent2API
+  UPSTREAM_REF: ${{ inputs.upstream_ref || 'v3.6.3' }}
+  PATCH_FILE: patches/0001-subscription.patch
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: 取补丁仓库
+        uses: actions/checkout@v4
+
+      - name: 拉上游源码到 src/
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Windows runner 默认会把 checkout 转成 CRLF，而补丁是 LF —— 不关掉
+          # 就会报 "patch does not apply"。必须在 clone 之前设。
+          git config --global core.autocrlf false
+          git clone --depth 1 --branch "$UPSTREAM_REF" \
+            "https://github.com/$UPSTREAM_REPO.git" src
+          echo "上游: $UPSTREAM_REPO @ $UPSTREAM_REF"
+          echo "commit: $(git -C src rev-parse --short HEAD)"
+
+      - name: 打补丁（打不上就失败，不自动放宽）
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C src apply --whitespace=nowarn "$GITHUB_WORKSPACE/$PATCH_FILE"
+          echo "补丁已应用：$PATCH_FILE"
+
+      - name: 安装 Rust（必须钉 MSVC 目标）
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          # 不显式指定 target 时，webview2-com-sys 会按非 msvc 走动态链接
+          # WebView2Loader.dll，产物缺 DLL 就静默起不来。这里钉死 msvc。
+          targets: x86_64-pc-windows-msvc
+
+      - name: 缓存 Rust 依赖
+        uses: swatinem/rust-cache@v2
+        with:
+          # .cargo/config.toml 把 target-dir 指到 desktop-tauri/target
+          workspaces: 'src/desktop-tauri/src-tauri -> src/desktop-tauri/target'
+          shared-key: sub-${{ env.UPSTREAM_REF }}
+
+      - name: 安装 ui-kit 依赖
+        working-directory: src/desktop-tauri/ui-kit
+        run: npm install --no-audit --no-fund
+
+      - name: 安装 ui-islands 依赖
+        working-directory: src/desktop-tauri/ui-islands
+        run: npm install --no-audit --no-fund
+
+      - name: 构建前端产物（vite，跳过 tsc）
+        working-directory: src/desktop-tauri/ui-islands
+        # 只跑 vite（esbuild 转译，不做类型检查）：3.1.0 的订阅组件与上游的
+        # ui-kit 在类型层面可能有细微不一致，但运行产物只要 import 能解析就能跑。
+        # 产物写回 desktop-tauri/ui/islands/ui.js（tauri.conf.json 的 frontendDist）。
+        run: npx vite build
+
+      - name: cargo check
+        # push 触发时默认只做 check（探错，不出包）；出包必须手动选 build
+        if: github.event_name == 'push' || inputs.task == 'check'
+        working-directory: src/desktop-tauri/src-tauri
+        run: cargo check --release --target x86_64-pc-windows-msvc --bin workbuddy-proxy-desktop
+
+      - name: cargo build
+        if: inputs.task == 'build'
+        working-directory: src/desktop-tauri/src-tauri
+        run: cargo build --release --target x86_64-pc-windows-msvc --bin workbuddy-proxy-desktop
+
+      - name: 收产物 + 特征串校验
+        if: inputs.task == 'build'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $src = 'src/desktop-tauri/target/x86_64-pc-windows-msvc/release/workbuddy-proxy-desktop.exe'
+          if (!(Test-Path $src)) {
+            Get-ChildItem -Recurse -Filter '*.exe' src/desktop-tauri/target | Select-Object FullName
+            throw "找不到 exe: $src"
+          }
+          New-Item -ItemType Directory -Force out | Out-Null
+          Copy-Item $src 'out/agent2api.exe' -Force
+
+          Get-Item 'out/agent2api.exe' | ForEach-Object { "exe 大小: {0:N0} B ({1:N1} MB)" -f $_.Length, ($_.Length/1MB) }
+
+          # 订阅功能特征串：缺任何一个都说明接线没生效，直接判失败
+          $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path 'out/agent2api.exe'))
+          $text = [System.Text.Encoding]::UTF8.GetString($bytes)
+          $need = @(
+            '/api/subscriptions/kernel/',
+            '订阅管理',
+            'listenerPortBase',
+            'mihomo-windows-amd64',
+            '已接管上次运行遗留的内核',
+            'contentBase64'
+          )
+          $missing = @()
+          foreach ($p in $need) {
+            $n = ([regex]::Matches($text, [regex]::Escape($p))).Count
+            "  {0,-32} x{1}" -f $p, $n
+            if ($n -eq 0) { $missing += $p }
+          }
+          if ($missing.Count -gt 0) {
+            throw ("缺少特征串，接线可能没生效: " + ($missing -join ', '))
+          }
+          # 3.0.8 的坏键（前端传 contentB64、后端读 contentBase64）不能出现
+          $bad = ([regex]::Matches($text, [regex]::Escape('contentB64'))).Count
+          "  {0,-32} x{1} (应为 0)" -f 'contentB64', $bad
+          if ($bad -gt 0) { throw "产物里出现 contentB64，前端用了 3.0.8 的坏版本" }
+
+          $h = (Get-FileHash 'out/agent2api.exe' -Algorithm SHA256).Hash.ToLower()
+          "$h  agent2api.exe" | Out-File -Encoding utf8NoBOM 'out/agent2api.exe.sha256'
+          "SHA256: $h"
+
+      - name: 上传产物
+        if: inputs.task == 'build'
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent2api-${{ env.UPSTREAM_REF }}-sub
+          path: out/*
+          if-no-files-found: error
+          retention-days: 30
