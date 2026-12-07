@@ -4060,7 +4060,7 @@ index fa22066..9dde1b5 100644
          // 六条都挂在 protected（Node 版每条都调了 checkApiKey），
          // 失败时的 body 是 OpenAI 风格（那几条在 server.mjs 的大 try 里）
 diff --git a/desktop-tauri/src-tauri/server/src/server/mod.rs b/desktop-tauri/src-tauri/server/src/server/mod.rs
-index 5049c28..377e876 100644
+index 5049c28..388d5c5 100644
 --- a/desktop-tauri/src-tauri/server/src/server/mod.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/mod.rs
 @@ -418,6 +418,10 @@ impl ServerState {
@@ -4074,7 +4074,7 @@ index 5049c28..377e876 100644
          // 先装云同步设置；自动同步须等账号迁移完成后启动，不能上传半份启动状态。
          core::cloud_sync::install(db.clone());
          // 模型清单的持久化缓存：把**同一个 `Db`** 传进去（与配置 / 日志库 /
-@@ -506,6 +510,15 @@ impl ServerState {
+@@ -506,6 +510,25 @@ impl ServerState {
          // trait 方法，签名里只有一个插件不用的 &AccountStore）。装一个进程级
          // 句柄，见 `account_store::plugin_accounts::shared`。
          core::account_store::plugin_accounts::install_shared(store.clone());
@@ -4087,6 +4087,16 @@ index 5049c28..377e876 100644
 +        // 不起 = sender 永远为空 = 命令静默丢弃，表现为「下载内核成功，但
 +        // 点启动没反应、内核状态一直停着」。
 +        core::sub_kernel::spawn_worker();
++        // 内核已安装且有启用的订阅 → 自动拉起（清理上次运行遗留的进程后
++        // 重建配置）。**未安装时不自动下载**：二进制 ~20-40MB，下载必须有
++        // 用户的手势（界面上的「下载内核」按钮），启动时静默拉网不合适。
++        if core::subscriptions::should_autostart() {
++            let providers = core::subscriptions::enabled_provider_inputs();
++            crate::spawn_task(async move {
++                core::sub_kernel::request_restart(providers);
++            });
++            logging::console_line("[Subscription]", "检测到已安装的代理内核与启用的订阅，后台自动拉起");
++        }
          let auth = AuthService::new(store.clone());
          let login = LoginService::new(store.clone());
          let billing = BillingService::new(auth.clone());
