@@ -83,8 +83,9 @@ jobs:
       - name: 缓存 Rust 依赖
         uses: swatinem/rust-cache@v2
         with:
-          # .cargo/config.toml 把 target-dir 指到 desktop-tauri/target
-          workspaces: 'src/desktop-tauri/src-tauri -> src/desktop-tauri/target'
+          # src-tauri/.cargo/config.toml 写的是 target-dir = "../../target"，
+          # 从 desktop-tauri/src-tauri/ 往上两级 = **仓库根**，即 src/target。
+          workspaces: 'src/desktop-tauri/src-tauri -> src/target'
           shared-key: sub-${{ env.UPSTREAM_REF }}
 
       - name: 安装 ui-kit 依赖
@@ -118,11 +119,26 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $src = 'src/desktop-tauri/target/x86_64-pc-windows-msvc/release/workbuddy-proxy-desktop.exe'
-          if (!(Test-Path $src)) {
-            Get-ChildItem -Recurse -Filter '*.exe' src/desktop-tauri/target | Select-Object FullName
-            throw "找不到 exe: $src"
+          # target-dir 由 src-tauri/.cargo/config.toml 的 ../../target 决定，
+          # 从 desktop-tauri/src-tauri/ 往上两级是**仓库根**，所以是 src/target。
+          # 这里列候选再退化成递归搜索 —— 路径假设错会让 18 分钟的编译白跑（已踩过一次）。
+          $candidates = @(
+            'src/target/x86_64-pc-windows-msvc/release/workbuddy-proxy-desktop.exe',
+            'src/desktop-tauri/target/x86_64-pc-windows-msvc/release/workbuddy-proxy-desktop.exe',
+            'src/desktop-tauri/src-tauri/target/x86_64-pc-windows-msvc/release/workbuddy-proxy-desktop.exe'
+          )
+          $src = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $src) {
+            $hit = Get-ChildItem -Path src -Recurse -Filter 'workbuddy-proxy-desktop.exe' -ErrorAction SilentlyContinue |
+                   Where-Object { $_.FullName -match 'release' } | Select-Object -First 1
+            if ($hit) { $src = $hit.FullName }
           }
+          if (-not $src) {
+            '已找到的 exe：'
+            Get-ChildItem -Path src -Recurse -Filter '*.exe' -ErrorAction SilentlyContinue | Select-Object -First 20 FullName
+            throw '找不到编译产物 workbuddy-proxy-desktop.exe'
+          }
+          "产物路径: $src"
           New-Item -ItemType Directory -Force out | Out-Null
           Copy-Item $src 'out/agent2api.exe' -Force
 
