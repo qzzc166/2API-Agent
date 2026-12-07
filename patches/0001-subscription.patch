@@ -4129,6 +4129,189 @@ index ee3cf53..a3207cb 100644
      // 桌面壳的文件夹选择框：参数名与命令签名一致（camelCase ← Rust 的 snake_case）
      pickFolder: defaultDir => invoke('pick_folder', { defaultDir: defaultDir == null ? null : String(defaultDir) }),
      pickAgentConfigFile: defaultPath => invoke('pick_agent_config_file', { defaultPath: defaultPath == null ? null : String(defaultPath) }),
+diff --git a/desktop-tauri/ui-islands/src/islands/proxies-dialogs.tsx b/desktop-tauri/ui-islands/src/islands/proxies-dialogs.tsx
+index bc705ad..b8e930d 100644
+--- a/desktop-tauri/ui-islands/src/islands/proxies-dialogs.tsx
++++ b/desktop-tauri/ui-islands/src/islands/proxies-dialogs.tsx
+@@ -20,7 +20,7 @@ import {
+ } from '@ui'
+ import {
+   durationText, errorMessage, itemName, loadSettings, saveItem, saveSettings, toast, wb,
+-  type ProxyPoolItem,
++  type ProxyPoolItem, type ProxySettings,
+ } from './proxies-state'
+ import { t } from '../i18n'
+ import { openExternal } from './update-shared'
+@@ -269,65 +269,142 @@ export function ProxyModal({
+   )
+ }
+ 
+-/* ─── 连通性测试设置 ───────────────────────── */
++/* ─── 代理设置（端口范围 + 出口测试网址） ─────── */
+ 
++/**
++ * 代理设置弹窗：订阅节点的监听端口范围 + 出口连通性测试网址。
++ *
++ * 数据是**打开时读一次**的本地快照（低频配置，不值得进全局 store）：
++ * 打开 → loadSettings 回填表单 → 改 → 保存。
++ *
++ * 保存成功后**不自动关窗**，改为显示「已保存」提示 —— 端口范围改动要重启
++ * 内核才对新建监听生效（已注册的节点端口沿用注册表、不受影响），这个口径
++ * 必须让用户看见。重启入口在页面顶部的内核状态条。
++ */
+ export function ProxySettingsModal({ onClose }: { onClose: () => void }) {
+   const [loading, setLoading] = React.useState(true)
+   const [saving, setSaving] = React.useState(false)
++  const [base, setBase] = React.useState('')
++  const [end, setEnd] = React.useState('')
+   const [testUrl, setTestUrl] = React.useState('')
+-  const [defaultUrl, setDefaultUrl] = React.useState('')
++  const [defaults, setDefaults] = React.useState<NonNullable<ProxySettings['defaults']>>({})
+   const [error, setError] = React.useState('')
++  /** 保存成功后的一条常驻提示（告知内核重启的口径，不算错误） */
++  const [saved, setSaved] = React.useState(false)
+ 
+   React.useEffect(() => {
+     let alive = true
+     void loadSettings().then(data => {
+       if (!alive) return
+       if (!data) throw new Error(t('代理设置响应异常'))
++      setBase(String(data.listenerPortBase ?? ''))
++      setEnd(String(data.listenerPortEnd ?? ''))
+       setTestUrl(data.testUrl || '')
+-      setDefaultUrl(data.defaults?.testUrl || '')
++      setDefaults(data.defaults || {})
+     }).catch(cause => { if (alive) setError(errorMessage(cause)) })
+       .finally(() => { if (alive) setLoading(false) })
+     return () => { alive = false }
+   }, [])
+ 
+-  async function save(): Promise<void> {
+-    if (saving || loading) return
++  /** 表单 → 提交 payload；形状非法时返回 null（错误写进 status 行） */
++  function draftPayload(): { listenerPortBase: number; listenerPortEnd: number; testUrl: string } | null {
++    const baseNumber = Number(base)
++    const endNumber = Number(end)
++    if (!Number.isInteger(baseNumber) || baseNumber < 1 || baseNumber > 65535
++      || !Number.isInteger(endNumber) || endNumber < 1 || endNumber > 65535) {
++      setError(t('端口范围必须是 1-65535 的整数'))
++      return null
++    }
++    if (baseNumber > endNumber) {
++      setError(t('起始端口不能大于结束端口'))
++      return null
++    }
+     const url = testUrl.trim()
+     if (url && !/^https?:\/\//i.test(url)) {
+       setError(t('测试网址要以 http:// 或 https:// 开头'))
+-      return
++      return null
+     }
+-    setSaving(true)
+     setError('')
++    return { listenerPortBase: baseNumber, listenerPortEnd: endNumber, testUrl: url }
++  }
++
++  async function save(): Promise<void> {
++    if (saving || loading) return
++    const payload = draftPayload()
++    if (!payload) return
++    setSaving(true)
++    setSaved(false)
+     try {
+-      await saveSettings({ testUrl: url })
+-      toast(t('✅ 连通性测试设置已保存'))
+-      onClose()
++      await saveSettings(payload)
++      setSaved(true)
+     } catch (cause) {
+       setError(errorMessage(cause))
+     } finally { setSaving(false) }
+   }
+ 
++  /** 恢复默认：把默认值回填进表单（还不是「保存」—— 用户确认后一起提交） */
++  function resetToDefaults(): void {
++    setBase(String(defaults.listenerPortBase ?? ''))
++    setEnd(String(defaults.listenerPortEnd ?? ''))
++    setTestUrl(defaults.testUrl || '')
++    setSaved(false)
++    setError('')
++  }
++
+   return <Dialog open onOpenChange={open => { if (!open && !saving) onClose() }}>
+-    <DialogContent className='max-w-[500px]'>
+-      <DialogHeader><DialogTitle>{t('连通性测试设置')}</DialogTitle></DialogHeader>
+-      <DialogBody>
+-        <div className='flex flex-col gap-1.5'>
+-          <Label htmlFor='proxy-settings-url'>{t('测试目标网址')}</Label>
+-          <Input id='proxy-settings-url' value={testUrl} placeholder={defaultUrl} autoComplete='off' spellCheck={false}
+-            disabled={loading || saving} className='font-mono text-xs'
+-            onChange={event => setTestUrl(event.currentTarget.value)} />
+-        </div>
+-        <p className='text-xs leading-[1.8] text-subtle'>
+-          {t('通过代理访问该网址，检查是否能收到 HTTP 响应。留空沿用网关默认值。')}
+-        </p>
+-        {loading ? <p className='text-xs text-subtle'>{t('加载中…')}</p> : null}
+-        {error ? <p className='text-xs text-destructive'>❌ {error}</p> : null}
++    <DialogContent className='max-w-[560px]'>
++      <DialogHeader><DialogTitle>{t('代理设置')}</DialogTitle></DialogHeader>
++      <DialogBody className='flex flex-col gap-3.5'>
++        {loading ? <p className='text-xs text-subtle'>{t('加载中…')}</p> : <>
++          <div className='flex flex-row items-end gap-2.5'>
++            <div className='flex min-w-0 flex-1 flex-col gap-1.5'>
++              <Label htmlFor='proxy-settings-base'>{t('节点端口范围（起始）')}</Label>
++              <Input id='proxy-settings-base' type='number' min={1} max={65535}
++                placeholder={String(defaults.listenerPortBase ?? '')} autoComplete='off'
++                disabled={saving}
++                value={base} onChange={event => { setBase(event.currentTarget.value); setSaved(false) }} />
++            </div>
++            <span aria-hidden='true' className='flex-none pb-[7px] text-subtle'>—</span>
++            <div className='flex min-w-0 flex-1 flex-col gap-1.5'>
++              <Label htmlFor='proxy-settings-end'>{t('节点端口范围（结束）')}</Label>
++              <Input id='proxy-settings-end' type='number' min={1} max={65535}
++                placeholder={String(defaults.listenerPortEnd ?? '')} autoComplete='off'
++                disabled={saving}
++                value={end} onChange={event => { setEnd(event.currentTarget.value); setSaved(false) }} />
++            </div>
++          </div>
++          <p className='text-xs leading-[1.65] text-subtle'>
++            {t('订阅节点会在本机各占一个监听端口，从该范围里挑空闲的分配；节点多的大订阅把默认范围（{base}-{end}）用尽时会报「没有可用的节点端口」，这时把范围调大再重启内核。已分配出去的端口不会因改范围而失效。', {
++              base: defaults.listenerPortBase ?? '',
++              end: defaults.listenerPortEnd ?? '',
++            })}
++          </p>
++
++          <div className='flex flex-col gap-1.5'>
++            <Label htmlFor='proxy-settings-url'>{t('出口测试网址')}</Label>
++            <Input id='proxy-settings-url' placeholder={defaults.testUrl || ''}
++              autoComplete='off' spellCheck={false} className='font-mono text-xs'
++              disabled={saving}
++              value={testUrl} onChange={event => { setTestUrl(event.currentTarget.value); setSaved(false) }} />
++          </div>
++          <p className='text-xs leading-[1.65] text-subtle'>
++            {t('「测试」与「批量测试」访问的目标；留空用默认（打上游）。判据是能否拿到 HTTP 响应，不用考虑该网址返回什么内容。')}
++          </p>
++
++          <div className='min-h-[18px] text-xs'>
++            {error ? <span className='text-destructive'>❌ {error}</span> : null}
++            {!error && saved ? (
++              <span className='text-success'>
++                ✅ {t('已保存。重启内核后，新分配的节点端口才会按新范围来。')}
++              </span>
++            ) : null}
++          </div>
++        </>}
+       </DialogBody>
+       <DialogFooter>
+-        <Button variant='ghost' className='mr-auto' disabled={loading || saving} onClick={() => { setTestUrl(''); setError('') }}>{t('恢复默认')}</Button>
+-        <Button variant='outline' disabled={saving} onClick={onClose}>{t('取消')}</Button>
+-        <Button disabled={loading || saving} onClick={() => void save()}>{saving ? t('保存中…') : t('保存设置')}</Button>
++        <Button variant='ghost' className='mr-auto' disabled={loading || saving} onClick={resetToDefaults}>{t('恢复默认')}</Button>
++        <Button variant='outline' disabled={saving} onClick={onClose}>{t('关闭')}</Button>
++        <Button disabled={loading || saving} onClick={() => void save()}>{saving ? t('保存中…') : t('保存')}</Button>
+       </DialogFooter>
+     </DialogContent>
+   </Dialog>
 diff --git a/desktop-tauri/ui-islands/src/islands/proxies-kernel-dialog.tsx b/desktop-tauri/ui-islands/src/islands/proxies-kernel-dialog.tsx
 new file mode 100644
 index 0000000..f6bfe3b
@@ -4438,7 +4621,7 @@ index 0000000..f6bfe3b
 +  )
 +}
 diff --git a/desktop-tauri/ui-islands/src/islands/proxies-page.tsx b/desktop-tauri/ui-islands/src/islands/proxies-page.tsx
-index b8f4e58..8458b32 100644
+index b8f4e58..bdf171e 100644
 --- a/desktop-tauri/ui-islands/src/islands/proxies-page.tsx
 +++ b/desktop-tauri/ui-islands/src/islands/proxies-page.tsx
 @@ -17,31 +17,27 @@ import {
@@ -4529,7 +4712,7 @@ index b8f4e58..8458b32 100644
              <Button size='icon-sm' variant='outline' className='size-7 rounded-sm' disabled={locked}
                title={t('编辑')} aria-label={t('编辑')} onClick={() => setModal({ item })}><EditIcon /></Button>
            ) : null}
-@@ -265,6 +271,9 @@ function ProxiesPage() {
+@@ -265,15 +271,23 @@ function ProxiesPage() {
            <Button variant='outline' disabled={locked} onClick={() => void syncClash()}>
              <SyncIcon spinning={snapshot.syncing} />{snapshot.syncing ? t('同步中…') : t('同步 EasyClash')}
            </Button>
@@ -4538,8 +4721,11 @@ index b8f4e58..8458b32 100644
 +          </Button>
            <span className='mx-0.5 hidden h-4 w-px bg-border min-[1024px]:block' aria-hidden='true' />
            <Button variant='outline' disabled={locked} onClick={() => setSettingsOpen(true)}>
-             <SlidersIcon />{t('测试设置')}
-@@ -274,6 +283,11 @@ function ProxiesPage() {
+-            <SlidersIcon />{t('测试设置')}
++            <SlidersIcon />{t('代理设置')}
+           </Button>
+           <Button variant='outline' disabled={snapshot.loading || locked} onClick={() => void loadPanel()}>
+             <RefreshIcon spinning={snapshot.loading} />{snapshot.loading ? t('刷新中…') : t('刷新')}
            </Button>
          </div>
        </CardHeader>
