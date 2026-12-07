@@ -2326,10 +2326,10 @@ index 0000000..51b8932
 +}
 diff --git a/desktop-tauri/src-tauri/server/src/server/core/sub_kernel/runtime.rs b/desktop-tauri/src-tauri/server/src/server/core/sub_kernel/runtime.rs
 new file mode 100644
-index 0000000..157146f
+index 0000000..7102e5c
 --- /dev/null
 +++ b/desktop-tauri/src-tauri/server/src/server/core/sub_kernel/runtime.rs
-@@ -0,0 +1,1238 @@
+@@ -0,0 +1,1251 @@
 +//! 内核运行时：配置生成、进程 spawn/kill、mihomo 控制器调用、节点同步。
 +//!
 +//! ── 与 mihomo 的全部交互只有两条本地通道 ──────────────────────
@@ -2949,6 +2949,9 @@ index 0000000..157146f
 +    // 分配之前先按现存订阅裁掉注册表里的死键（已删 / 已禁用订阅的端口号），
 +    // 否则它们会被当成已占用、白白吃掉端口范围（见 prune_ports）
 +    prune_ports(&mut state, providers);
++    // 控制口上有我们的旧内核在跑 → 它占着的节点端口也是我们的，可沿用（重启不换号）
++    let old_kernel_ours = controller_alive_port(controller_port)
++        && controller_get(controller_port, &secret, "/version").await.is_some();
 +    let targets = allocate_listeners(
 +        providers,
 +        &state_ports(&state),
@@ -2956,6 +2959,7 @@ index 0000000..157146f
 +        &defs,
 +        controller_port,
 +        test_port,
++        old_kernel_ours,
 +    )?;
 +    write_ports(&mut state, &targets);
 +    state_insert(&mut state, "version", json!(KERNEL_VERSION));
@@ -2989,6 +2993,9 @@ index 0000000..157146f
 +        // 定义要**重新读**：首次拉取的缓存是这一轮才落地的（② 读时还没有），
 +        // 拿旧的那份会让新节点全都「没有定义」而分不到端口
 +        defs = read_provider_definitions(providers);
++        // 这一刻 ④ 起的新内核已经绑住了旧端口 —— 必须重新算，否则冷启动会换号
++        let old_kernel_ours = controller_alive_port(controller_port)
++            && controller_get(controller_port, &secret, "/version").await.is_some();
 +        let next_targets = allocate_listeners(
 +            providers,
 +            &state_ports(&state),
@@ -2996,6 +3003,7 @@ index 0000000..157146f
 +            &defs,
 +            controller_port,
 +            test_port,
++            old_kernel_ours,
 +        )?;
 +        let mut state = read_state();
 +        write_ports(&mut state, &next_targets);
@@ -3360,7 +3368,10 @@ index 0000000..157146f
 +///
 +/// 端口分配细节：
 +///   · 已注册的端口**沿用前先探活**——停机期间被别的进程占走的口不再沿用，
-+///     换新口并更新注册表（引用按节点不按端口，换口对账号无感）；
++///     换新口并更新注册表（引用按节点不按端口，换口对账号无感）；但若控制口
++///     上有**我们自己的**内核在跑（`old_kernel_ours`），占用者就是它（马上要被
++///     重启收掉），照旧沿用 —— 否则重启时二次分配会把自己的口判成"被占"，
++///     整组换号；
 +///   · 新分配从代理设置的范围（`core::proxy_settings::listener_port_range`）
 +///     里挑第一个空闲口；控制端口与测试口在 `reserved` 里先占住（两类监听器
 +///     同进程，撞号就是配置加载失败）；
@@ -3376,6 +3387,7 @@ index 0000000..157146f
 +    defs: &HashMap<String, Value>,
 +    controller_port: u16,
 +    test_port: u16,
++    old_kernel_ours: bool,
 +) -> Result<Vec<NodeTarget>, String> {
 +    let (listener_base, listener_end) =
 +        crate::server::core::proxy_settings::listener_port_range();
@@ -3406,8 +3418,9 @@ index 0000000..157146f
 +                continue;
 +            }
 +            let port = match ports.get(&key).and_then(json_u16) {
-+                // 注册表里有：沿用前探活，被占（停机期间被别的进程抢走）就当没有
-+                Some(port) if port_free(port) => port,
++                // 注册表里有：沿用前探活；被占但占用者是**我们自己的**旧内核
++                // （重启过程中还没收掉的那个）也沿用 —— 与测试口同一判据
++                Some(port) if port_free(port) || old_kernel_ours => port,
 +                Some(_) | None => {
 +                    let port = alloc_port(&taken, listener_base, listener_end)
 +                        .ok_or_else(|| {
