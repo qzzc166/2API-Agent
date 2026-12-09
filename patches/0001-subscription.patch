@@ -1,8 +1,8 @@
 diff --git a/desktop-tauri/src-tauri/server/Cargo.toml b/desktop-tauri/src-tauri/server/Cargo.toml
-index 8ae3670..b685913 100644
+index 9792bbd..3d67511 100644
 --- a/desktop-tauri/src-tauri/server/Cargo.toml
 +++ b/desktop-tauri/src-tauri/server/Cargo.toml
-@@ -129,6 +129,8 @@ tokio-util = { version = "0.7", features = ["io"] }
+@@ -132,6 +132,8 @@ tokio-util = { version = "0.7", features = ["io"] }
  bytes = "1"
  # CatPaw 适配器的内联图片压缩（providers/catpaw/image_compress.rs）
  image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
@@ -12,13 +12,13 @@ index 8ae3670..b685913 100644
  # 本地隐私脱敏：离线校验钱包私钥格式与邮箱顶级域名，不联网、不导出密钥。
  bs58 = { version = "0.5", features = ["check"] }
 diff --git a/desktop-tauri/src-tauri/server/src/server/api/mod.rs b/desktop-tauri/src-tauri/server/src/server/api/mod.rs
-index 2f107ce..4d1b59d 100644
+index 7c7e4a8..7469f6f 100644
 --- a/desktop-tauri/src-tauri/server/src/server/api/mod.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/api/mod.rs
-@@ -216,6 +216,7 @@ pub mod session;
- pub mod sidebar_layout;
+@@ -219,6 +219,7 @@ pub mod sidebar_layout;
  pub mod stats_api;
  pub mod storage_api;
+ pub mod stream_keepalive;
 +pub mod subscriptions;
  pub mod timeouts_api;
  pub mod update;
@@ -651,10 +651,10 @@ index 0000000..ea4dfeb
 +    ok_json(status)
 +}
 diff --git a/desktop-tauri/src-tauri/server/src/server/config/mod.rs b/desktop-tauri/src-tauri/server/src/server/config/mod.rs
-index 15eec98..e681bd3 100644
+index 22c0377..7531ae4 100644
 --- a/desktop-tauri/src-tauri/server/src/server/config/mod.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/config/mod.rs
-@@ -289,6 +289,11 @@ pub struct RuntimeConfig {
+@@ -296,6 +296,11 @@ pub struct RuntimeConfig {
      /// `core::proxies::resolve_account_proxy`（同一条路）。低频字段（每次
      /// 检查 / 下载发起时读一次），不值得为它发明解析层，存原始值即可。
      update_proxy: Option<Value>,
@@ -666,7 +666,7 @@ index 15eec98..e681bd3 100644
      /// 正式版与 beta 的关注策略；与当前安装版本无关。
      update_channels: UpdateChannels,
      /// 磁盘上那份 JSON 对象（含未知字段），写盘时的全量底稿
-@@ -709,6 +714,13 @@ fn build(raw: Map<String, Value>) -> RuntimeConfig {
+@@ -718,6 +723,13 @@ fn build(raw: Map<String, Value>) -> RuntimeConfig {
              .get(KEY_UPDATE_PROXY)
              .filter(|value| !value.is_null())
              .cloned(),
@@ -680,7 +680,7 @@ index 15eec98..e681bd3 100644
          update_channels: UpdateChannels::from_raw(&raw),
          raw,
      }
-@@ -2311,6 +2323,78 @@ pub fn set_update_proxy(proxy: Option<Value>) -> bool {
+@@ -2371,6 +2383,78 @@ pub fn set_update_proxy(proxy: Option<Value>) -> bool {
      })
  }
  
@@ -760,7 +760,7 @@ index 15eec98..e681bd3 100644
  
  /// 写入系统提示词设置（模式 + 文件 + 界面正文），并**按新值重新解析一遍生效文本**。
 diff --git a/desktop-tauri/src-tauri/server/src/server/config/types.rs b/desktop-tauri/src-tauri/server/src/server/config/types.rs
-index fd360a0..d48a430 100644
+index 45bc2fc..555457e 100644
 --- a/desktop-tauri/src-tauri/server/src/server/config/types.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/config/types.rs
 @@ -75,6 +75,19 @@ pub const KEY_DEBUG_DIR: &str = "debugDir";
@@ -784,20 +784,20 @@ index fd360a0..d48a430 100644
  ///
  /// 与 `updateStable` 共同筛选 Release，当前安装版本不改变关注范围。
 diff --git a/desktop-tauri/src-tauri/server/src/server/core/mod.rs b/desktop-tauri/src-tauri/server/src/server/core/mod.rs
-index 4bf1cff..71786fc 100644
+index 555f024..cea155e 100644
 --- a/desktop-tauri/src-tauri/server/src/server/core/mod.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/core/mod.rs
-@@ -145,6 +145,8 @@ pub mod scheduled_tasks;
- // 布局的合法形状由前端 `ui/sidebar-layout.js` 拥有，后端只当不透明文档，
+@@ -147,6 +147,8 @@ pub mod scheduled_tasks;
  // 见该模块头
  pub mod sidebar_layout;
+ pub mod stream_keepalive;
 +pub mod sub_kernel;
 +pub mod subscriptions;
  // 工具服务（「工具服务」页）：网络搜索 / 视觉分析的上游配置、运行时编排与
  // 本机接入。三种对外协议（Skill / MCP / API）共享同一份上游配置，见该模块头
  pub mod tool_services;
 diff --git a/desktop-tauri/src-tauri/server/src/server/core/proxy_pool.rs b/desktop-tauri/src-tauri/server/src/server/core/proxy_pool.rs
-index 8cc51d0..f3f890f 100644
+index f0badf8..5fcbe6f 100644
 --- a/desktop-tauri/src-tauri/server/src/server/core/proxy_pool.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/core/proxy_pool.rs
 @@ -14,7 +14,7 @@ pub mod usage;
@@ -880,7 +880,7 @@ index 8cc51d0..f3f890f 100644
      if !is_manual(item) {
          return Some(ProxyResolution::Failed(RETIRED_HINT.to_string()));
      }
-@@ -249,6 +294,10 @@ fn is_deletable_with(
+@@ -280,6 +325,10 @@ fn is_deletable_with(
      item: &Value,
      snapshot: &crate::server::core::clash::ClashSnapshot,
  ) -> bool {
@@ -891,7 +891,7 @@ index 8cc51d0..f3f890f 100644
      !is_clash(item) || !snapshot.contains_listener(&text_of(item, "listenerUid"))
  }
  
-@@ -267,12 +316,17 @@ fn describe_item_with(
+@@ -298,12 +347,17 @@ fn describe_item_with(
      json!({
          "id": text_of(item, "id"),
          "name": text_of(item, "name"),
@@ -910,7 +910,7 @@ index 8cc51d0..f3f890f 100644
          "protocol": text_of(item, "protocol"),
          "host": text_of(item, "host"),
          "port": item.get("port").cloned().unwrap_or(Value::Null),
-@@ -340,6 +394,9 @@ fn writable_index(items: &[Value], id: &str) -> Result<usize, String> {
+@@ -371,6 +425,9 @@ fn writable_index(items: &[Value], id: &str) -> Result<usize, String> {
      if is_clash(&items[index]) {
          return Err(CLASH_READONLY_HINT.to_string());
      }
@@ -920,7 +920,7 @@ index 8cc51d0..f3f890f 100644
      Ok(index)
  }
  
-@@ -354,7 +411,13 @@ fn supported_index(items: &[Value], id: &str) -> Result<usize, String> {
+@@ -385,7 +442,13 @@ fn supported_index(items: &[Value], id: &str) -> Result<usize, String> {
  }
  
  pub struct EnabledChange {
@@ -934,7 +934,7 @@ index 8cc51d0..f3f890f 100644
      pub enabled: bool,
  }
  
-@@ -363,26 +426,29 @@ pub fn set_enabled(id: &str, enabled: bool) -> Result<EnabledChange, String> {
+@@ -394,26 +457,29 @@ pub fn set_enabled(id: &str, enabled: bool) -> Result<EnabledChange, String> {
      let mut items = read_items();
      let index = supported_index(&items, id)?;
      let name = display_name(&items[index], id);
@@ -972,8 +972,8 @@ index 8cc51d0..f3f890f 100644
  }
  
  fn removable_index_with(
-@@ -591,3 +657,239 @@ mod tests {
-         assert_eq!(describe_item_with(&items[1], &available_with_mixed)["deletable"], json!(false));
+@@ -892,3 +958,239 @@ mod tests {
+         assert_eq!(migrated["port"], 18004);
      }
  }
 +
@@ -4031,7 +4031,7 @@ index 0000000..081d914
 +    crate::server::core::sub_kernel::installed() && has_enabled()
 +}
 diff --git a/desktop-tauri/src-tauri/server/src/server/db/schema.rs b/desktop-tauri/src-tauri/server/src/server/db/schema.rs
-index 4260e8d..705e691 100644
+index 57ba803..2219220 100644
 --- a/desktop-tauri/src-tauri/server/src/server/db/schema.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/db/schema.rs
 @@ -188,7 +188,8 @@ pub const RESERVED_KV_KEYS: &[&str] = &[
@@ -4045,10 +4045,10 @@ index 4260e8d..705e691 100644
      // models.dev 模型元数据的刷新结果（core::model_meta::snapshot）：整份
      // 「上次成功拉到的精简索引」一个键（文件形态与内嵌快照逐字相同，生成口径见
 diff --git a/desktop-tauri/src-tauri/server/src/server/http.rs b/desktop-tauri/src-tauri/server/src/server/http.rs
-index fa22066..9dde1b5 100644
+index 46ff12b..523059b 100644
 --- a/desktop-tauri/src-tauri/server/src/server/http.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/http.rs
-@@ -74,10 +74,6 @@ const CORS_HEADERS: &str =
+@@ -75,10 +75,6 @@ const CORS_HEADERS: &str =
  ///
  /// 分端口部署（headless 设了 `AGENT2API_PANEL_PORT`）时不要用本函数：
  /// 用 [`panel_router`] + [`gateway_router`] 各挂一个监听（见 `mod::start`）。
@@ -4059,7 +4059,7 @@ index fa22066..9dde1b5 100644
  async fn retired_provider_login() -> Response {
      errors::management_error(410, "请从添加账号页面选择当前提供商声明的登录方式；旧版默认登录入口已停止支持。")
  }
-@@ -543,9 +539,9 @@ pub fn panel_router(state: ServerState) -> Router {
+@@ -565,9 +561,9 @@ fn panel_router_inner(state: ServerState, include_health: bool) -> Router {
          .route("/api/proxies/pool/test", any(api::accounts::proxies_entry))
          .route("/api/proxies/pool/sync-clash", any(api::accounts::proxies_entry))
          .route("/api/proxies/settings", any(api::accounts::proxies_entry))
@@ -4114,13 +4114,14 @@ index 5049c28..388d5c5 100644
          let login = LoginService::new(store.clone());
          let billing = BillingService::new(auth.clone());
 diff --git a/desktop-tauri/src-tauri/src/bridge.rs b/desktop-tauri/src-tauri/src/bridge.rs
-index ee3cf53..a3207cb 100644
+index b773cd0..d6e8376 100644
 --- a/desktop-tauri/src-tauri/src/bridge.rs
 +++ b/desktop-tauri/src-tauri/src/bridge.rs
-@@ -550,6 +550,34 @@ const BRIDGE_JS: &str = r#"
+@@ -587,6 +587,35 @@ const BRIDGE_JS: &str = r#"
+     // POST 是整份表单、非法形状 400 + 一句可读的中文。
      getProxySettings: () => call('GET', '/api/proxies/settings'),
      saveProxySettings: payload => call('POST', '/api/proxies/settings', payload || {}),
- 
++
 +    // ── 订阅（「网络代理」页的订阅管理弹窗：机场订阅 → 内核本地监听器）──
 +    //   · getSubscriptions        列表 `{items, kernel}`；item 带 nodeCount，
 +    //                             kernel 是内核状态（下载进度 / 运行状态）
@@ -4149,28 +4150,28 @@ index ee3cf53..a3207cb 100644
 +    stopKernel: () => call('POST', '/api/subscriptions/kernel/stop', {}),
 +    removeKernel: () => call('POST', '/api/subscriptions/kernel/remove', {}),
 +
-     // 桌面壳的文件夹选择框：参数名与命令签名一致（camelCase ← Rust 的 snake_case）
-     pickFolder: defaultDir => invoke('pick_folder', { defaultDir: defaultDir == null ? null : String(defaultDir) }),
-     pickAgentConfigFile: defaultPath => invoke('pick_agent_config_file', { defaultPath: defaultPath == null ? null : String(defaultPath) }),
+     // ── 本机代理池（连接远程服务器时管理当前桌面设备的代理，供本机切号使用）──
+     getClientProxyPool: () => call('GET', '/api/client-proxies/pool'),
+     createClientProxyPoolItem: payload => call('POST', '/api/client-proxies/pool', payload || {}),
 diff --git a/desktop-tauri/ui-islands/src/islands/proxies-dialogs.tsx b/desktop-tauri/ui-islands/src/islands/proxies-dialogs.tsx
-index bc705ad..b8e930d 100644
+index f7487af..423a8e0 100644
 --- a/desktop-tauri/ui-islands/src/islands/proxies-dialogs.tsx
 +++ b/desktop-tauri/ui-islands/src/islands/proxies-dialogs.tsx
 @@ -20,7 +20,7 @@ import {
  } from '@ui'
  import {
-   durationText, errorMessage, itemName, loadSettings, saveItem, saveSettings, toast, wb,
--  type ProxyPoolItem,
-+  type ProxyPoolItem, type ProxySettings,
+   durationText, errorMessage, itemName, loadSettings, saveItem, saveSettings, testDraftProxy, toast,
+-  type ProxyPoolItem, type ProxyScope,
++  type ProxyPoolItem, type ProxyScope, type ProxySettings,
  } from './proxies-state'
  import { t } from '../i18n'
  import { openExternal } from './update-shared'
-@@ -269,65 +269,142 @@ export function ProxyModal({
+@@ -278,8 +278,21 @@ export function ProxyModal({
    )
  }
  
 -/* ─── 连通性测试设置 ───────────────────────── */
-+/* ─── 代理设置（端口范围 + 出口测试网址） ─────── */
++/* ─── 代理设置（端口范围 + 连通性测试网址） ─────── */
  
 +/**
 + * 代理设置弹窗：订阅节点的监听端口范围 + 出口连通性测试网址。
@@ -4178,11 +4179,18 @@ index bc705ad..b8e930d 100644
 + * 数据是**打开时读一次**的本地快照（低频配置，不值得进全局 store）：
 + * 打开 → loadSettings 回填表单 → 改 → 保存。
 + *
-+ * 保存成功后**不自动关窗**，改为显示「已保存」提示 —— 端口范围改动要重启
-+ * 内核才对新建监听生效（已注册的节点端口沿用注册表、不受影响），这个口径
-+ * 必须让用户看见。重启入口在页面顶部的内核状态条。
++ * 保存成功后（网关侧）**不自动关窗**，改为显示「已保存」提示 —— 端口范围改动
++ * 要重启内核才对新建监听生效（已注册的节点端口沿用注册表、不受影响），这个
++ * 口径必须让用户看见。重启入口在页面顶部的内核状态条。
++ *
++ * 端口范围只属于网关侧的订阅内核；client scope 是本机代理池（没有订阅节点），
++ * 所以那一侧只显示测试网址，沿用上游原来的「存完即关」行为。
 + */
- export function ProxySettingsModal({ onClose }: { onClose: () => void }) {
+ export function ProxySettingsModal({
+   scope = 'server',
+   onClose,
+@@ -290,62 +303,141 @@ export function ProxySettingsModal({
+   const isClient = scope === 'client'
    const [loading, setLoading] = React.useState(true)
    const [saving, setSaving] = React.useState(false)
 +  const [base, setBase] = React.useState('')
@@ -4196,7 +4204,7 @@ index bc705ad..b8e930d 100644
  
    React.useEffect(() => {
      let alive = true
-     void loadSettings().then(data => {
+     void loadSettings(scope).then(data => {
        if (!alive) return
        if (!data) throw new Error(t('代理设置响应异常'))
 +      setBase(String(data.listenerPortBase ?? ''))
@@ -4207,12 +4215,23 @@ index bc705ad..b8e930d 100644
      }).catch(cause => { if (alive) setError(errorMessage(cause)) })
        .finally(() => { if (alive) setLoading(false) })
      return () => { alive = false }
-   }, [])
+   }, [scope])
  
 -  async function save(): Promise<void> {
 -    if (saving || loading) return
 +  /** 表单 → 提交 payload；形状非法时返回 null（错误写进 status 行） */
-+  function draftPayload(): { listenerPortBase: number; listenerPortEnd: number; testUrl: string } | null {
++  function draftPayload(): { listenerPortBase?: number; listenerPortEnd?: number; testUrl: string } | null {
+     const url = testUrl.trim()
+     if (url && !/^https?:\/\//i.test(url)) {
+       setError(t('测试网址要以 http:// 或 https:// 开头'))
+-      return
++      return null
++    }
++    // client scope 没有订阅内核，端口范围不提交
++    if (isClient) {
++      setError('')
++      return { testUrl: url }
++    }
 +    const baseNumber = Number(base)
 +    const endNumber = Number(end)
 +    if (!Number.isInteger(baseNumber) || baseNumber < 1 || baseNumber > 65535
@@ -4222,12 +4241,6 @@ index bc705ad..b8e930d 100644
 +    }
 +    if (baseNumber > endNumber) {
 +      setError(t('起始端口不能大于结束端口'))
-+      return null
-+    }
-     const url = testUrl.trim()
-     if (url && !/^https?:\/\//i.test(url)) {
-       setError(t('测试网址要以 http:// 或 https:// 开头'))
--      return
 +      return null
      }
 -    setSaving(true)
@@ -4242,11 +4255,16 @@ index bc705ad..b8e930d 100644
 +    setSaving(true)
 +    setSaved(false)
      try {
--      await saveSettings({ testUrl: url })
+-      await saveSettings({ testUrl: url }, scope)
 -      toast(t('✅ 连通性测试设置已保存'))
 -      onClose()
-+      await saveSettings(payload)
-+      setSaved(true)
++      await saveSettings(payload, scope)
++      if (isClient) {
++        toast(t('✅ 连通性测试设置已保存'))
++        onClose()
++      } else {
++        setSaved(true)
++      }
      } catch (cause) {
        setError(errorMessage(cause))
      } finally { setSaving(false) }
@@ -4272,57 +4290,62 @@ index bc705ad..b8e930d 100644
 -            onChange={event => setTestUrl(event.currentTarget.value)} />
 -        </div>
 -        <p className='text-xs leading-[1.8] text-subtle'>
--          {t('通过代理访问该网址，检查是否能收到 HTTP 响应。留空沿用网关默认值。')}
++    <DialogContent className={isClient ? 'max-w-[500px]' : 'max-w-[560px]'}>
++      <DialogHeader><DialogTitle>{isClient ? t('连通性测试设置') : t('代理设置')}</DialogTitle></DialogHeader>
++      <DialogBody className='gap-3.5'>
++        {loading ? <p className='text-xs text-subtle'>{t('加载中…')}</p> : <>
++          {isClient ? null : <>
++            <div className='flex flex-row items-end gap-2.5'>
++              <div className='flex min-w-0 flex-1 flex-col gap-1.5'>
++                <Label htmlFor='proxy-settings-base'>{t('节点端口范围（起始）')}</Label>
++                <Input id='proxy-settings-base' type='number' min={1} max={65535}
++                  placeholder={String(defaults.listenerPortBase ?? '')} autoComplete='off'
++                  disabled={saving}
++                  value={base} onChange={event => { setBase(event.currentTarget.value); setSaved(false) }} />
++              </div>
++              <span aria-hidden='true' className='flex-none pb-[7px] text-subtle'>—</span>
++              <div className='flex min-w-0 flex-1 flex-col gap-1.5'>
++                <Label htmlFor='proxy-settings-end'>{t('节点端口范围（结束）')}</Label>
++                <Input id='proxy-settings-end' type='number' min={1} max={65535}
++                  placeholder={String(defaults.listenerPortEnd ?? '')} autoComplete='off'
++                  disabled={saving}
++                  value={end} onChange={event => { setEnd(event.currentTarget.value); setSaved(false) }} />
++              </div>
++            </div>
++            <p className='text-xs leading-[1.65] text-subtle'>
++              {t('订阅节点会在本机各占一个监听端口，从该范围里挑空闲的分配；节点多的大订阅把默认范围（{base}-{end}）用尽时会报「没有可用的节点端口」，这时把范围调大再重启内核。已分配出去的端口不会因改范围而失效。', {
++                base: defaults.listenerPortBase ?? '',
++                end: defaults.listenerPortEnd ?? '',
++              })}
++            </p>
++          </>}
++
++          <div className='flex flex-col gap-1.5'>
++            <Label htmlFor='proxy-settings-url'>{isClient ? t('测试目标网址') : t('出口测试网址')}</Label>
++            <Input id='proxy-settings-url' value={testUrl} placeholder={defaults.testUrl || ''}
++              autoComplete='off' spellCheck={false} className='font-mono text-xs'
++              disabled={saving}
++              onChange={event => { setTestUrl(event.currentTarget.value); setSaved(false) }} />
++          </div>
++          <p className='text-xs leading-[1.8] text-subtle'>
++            {isClient
++              ? t('通过本机代理访问该网址，检查是否能收到 HTTP 响应。留空沿用默认值。')
++              : t('通过代理访问该网址，检查是否能收到 HTTP 响应。留空沿用网关默认值。')}
++          </p>
++
+           {isClient
+-            ? t('通过本机代理访问该网址，检查是否能收到 HTTP 响应。留空沿用默认值。')
+-            : t('通过代理访问该网址，检查是否能收到 HTTP 响应。留空沿用网关默认值。')}
 -        </p>
 -        {loading ? <p className='text-xs text-subtle'>{t('加载中…')}</p> : null}
 -        {error ? <p className='text-xs text-destructive'>❌ {error}</p> : null}
-+    <DialogContent className='max-w-[560px]'>
-+      <DialogHeader><DialogTitle>{t('代理设置')}</DialogTitle></DialogHeader>
-+      <DialogBody className='flex flex-col gap-3.5'>
-+        {loading ? <p className='text-xs text-subtle'>{t('加载中…')}</p> : <>
-+          <div className='flex flex-row items-end gap-2.5'>
-+            <div className='flex min-w-0 flex-1 flex-col gap-1.5'>
-+              <Label htmlFor='proxy-settings-base'>{t('节点端口范围（起始）')}</Label>
-+              <Input id='proxy-settings-base' type='number' min={1} max={65535}
-+                placeholder={String(defaults.listenerPortBase ?? '')} autoComplete='off'
-+                disabled={saving}
-+                value={base} onChange={event => { setBase(event.currentTarget.value); setSaved(false) }} />
-+            </div>
-+            <span aria-hidden='true' className='flex-none pb-[7px] text-subtle'>—</span>
-+            <div className='flex min-w-0 flex-1 flex-col gap-1.5'>
-+              <Label htmlFor='proxy-settings-end'>{t('节点端口范围（结束）')}</Label>
-+              <Input id='proxy-settings-end' type='number' min={1} max={65535}
-+                placeholder={String(defaults.listenerPortEnd ?? '')} autoComplete='off'
-+                disabled={saving}
-+                value={end} onChange={event => { setEnd(event.currentTarget.value); setSaved(false) }} />
-+            </div>
-+          </div>
-+          <p className='text-xs leading-[1.65] text-subtle'>
-+            {t('订阅节点会在本机各占一个监听端口，从该范围里挑空闲的分配；节点多的大订阅把默认范围（{base}-{end}）用尽时会报「没有可用的节点端口」，这时把范围调大再重启内核。已分配出去的端口不会因改范围而失效。', {
-+              base: defaults.listenerPortBase ?? '',
-+              end: defaults.listenerPortEnd ?? '',
-+            })}
-+          </p>
-+
-+          <div className='flex flex-col gap-1.5'>
-+            <Label htmlFor='proxy-settings-url'>{t('出口测试网址')}</Label>
-+            <Input id='proxy-settings-url' placeholder={defaults.testUrl || ''}
-+              autoComplete='off' spellCheck={false} className='font-mono text-xs'
-+              disabled={saving}
-+              value={testUrl} onChange={event => { setTestUrl(event.currentTarget.value); setSaved(false) }} />
-+          </div>
-+          <p className='text-xs leading-[1.65] text-subtle'>
-+            {t('「测试」与「批量测试」访问的目标；留空用默认（打上游）。判据是能否拿到 HTTP 响应，不用考虑该网址返回什么内容。')}
-+          </p>
-+
-+          <div className='min-h-[18px] text-xs'>
-+            {error ? <span className='text-destructive'>❌ {error}</span> : null}
-+            {!error && saved ? (
-+              <span className='text-success'>
-+                ✅ {t('已保存。重启内核后，新分配的节点端口才会按新范围来。')}
-+              </span>
-+            ) : null}
-+          </div>
++            ? (error ? <p className='text-xs text-destructive'>❌ {error}</p> : null)
++            : <div className='min-h-[18px] text-xs'>
++              {error ? <span className='text-destructive'>❌ {error}</span> : null}
++              {!error && saved
++                ? <span className='text-success'>✅ {t('已保存。重启内核后，新分配的节点端口才会按新范围来。')}</span>
++                : null}
++            </div>}
 +        </>}
        </DialogBody>
        <DialogFooter>
@@ -4330,8 +4353,8 @@ index bc705ad..b8e930d 100644
 -        <Button variant='outline' disabled={saving} onClick={onClose}>{t('取消')}</Button>
 -        <Button disabled={loading || saving} onClick={() => void save()}>{saving ? t('保存中…') : t('保存设置')}</Button>
 +        <Button variant='ghost' className='mr-auto' disabled={loading || saving} onClick={resetToDefaults}>{t('恢复默认')}</Button>
-+        <Button variant='outline' disabled={saving} onClick={onClose}>{t('关闭')}</Button>
-+        <Button disabled={loading || saving} onClick={() => void save()}>{saving ? t('保存中…') : t('保存')}</Button>
++        <Button variant='outline' disabled={saving} onClick={onClose}>{isClient ? t('取消') : t('关闭')}</Button>
++        <Button disabled={loading || saving} onClick={() => void save()}>{saving ? t('保存中…') : (isClient ? t('保存设置') : t('保存'))}</Button>
        </DialogFooter>
      </DialogContent>
    </Dialog>
@@ -4644,11 +4667,11 @@ index 0000000..f6bfe3b
 +  )
 +}
 diff --git a/desktop-tauri/ui-islands/src/islands/proxies-page.tsx b/desktop-tauri/ui-islands/src/islands/proxies-page.tsx
-index b8f4e58..bdf171e 100644
+index f0d4739..b82dec2 100644
 --- a/desktop-tauri/ui-islands/src/islands/proxies-page.tsx
 +++ b/desktop-tauri/ui-islands/src/islands/proxies-page.tsx
-@@ -17,31 +17,27 @@ import {
-   togglePick, wb, type ProxyPoolItem,
+@@ -18,31 +18,27 @@ import {
+   togglePick, wb, type ProxyPoolItem, type ProxyScope,
  } from './proxies-state'
  import { ProxyDeleteDialog, ProxyModal, ProxySettingsModal, type ProxyDeleteTarget } from './proxies-dialogs'
 +import { KernelBar, SubscriptionManagerDialog } from './proxies-sub-view'
@@ -4689,17 +4712,17 @@ index b8f4e58..bdf171e 100644
    const [filterOpen, setFilterOpen] = React.useState(false)
    const [keyword, setKeyword] = React.useState('')
    const [protocol, setProtocol] = React.useState('all')
-@@ -68,7 +64,8 @@ function ProxiesPage() {
+@@ -73,7 +69,8 @@ function ProxiesPage() {
    const paging = useClientPaging(shown.length, 'proxies')
    const pageRows = paging.paged ? paging.slice(shown) : shown
  
 -  React.useEffect(() => { if (notice > 0) setNoticeOpen(true) }, [notice])
 +  // 内核状态与订阅清单在页面顶部那条状态条 / 订阅管理弹窗里
 +  React.useEffect(() => { void loadSection() }, [])
-   React.useEffect(() => { paging.goto(1) }, [query, protocol, status])
+   React.useEffect(() => { paging.goto(1) }, [scope, query, protocol, status])
    React.useLayoutEffect(() => {
      if (!setupColumns(() => forceTick())) {
-@@ -122,7 +119,12 @@ function ProxiesPage() {
+@@ -127,7 +124,12 @@ function ProxiesPage() {
                    <span className='opacity-45' aria-hidden='true'>·</span>
                    <span className='shrink-0 text-destructive'>{t('已失效')}</span>
                  </span>
@@ -4713,7 +4736,7 @@ index b8f4e58..bdf171e 100644
              {item.nonDirect ? <>
                <span className='opacity-45' aria-hidden='true'>·</span>
                <span className='shrink-0' title={t('先经过系统代理，再连接到此代理')}>{t('非直连')}</span>
-@@ -186,7 +188,9 @@ function ProxiesPage() {
+@@ -193,7 +195,9 @@ function ProxiesPage() {
              ? item.sourceEnabled === false ? t('这条在 EasyClash 里是停用的，本页启用不生效 —— 到 EasyClash 里打开它')
                : clashBroken ? t('未检测到对应的 EasyClash 端口；可关闭开关或直接删除清理')
                  : t('禁用后本端不再用它（引用它的账号回退直连）；端口在 EasyClash 侧，不受影响')
@@ -4724,7 +4747,7 @@ index b8f4e58..bdf171e 100644
            aria-label={t('启用「{name}」', { name: item.name || t('未命名') })}
            onCheckedChange={next => void toggleItem(item, next)} />
        }
-@@ -232,7 +236,9 @@ function ProxiesPage() {
+@@ -239,7 +243,9 @@ function ProxiesPage() {
          /* 「测试」压在最右边：整列右对齐，于是它永远贴着表格右缘 ——
             编辑 / 删除留在它左边，统一等高带框，默认清晰可辨 */
          return <div className='row-actions'>
@@ -4735,7 +4758,7 @@ index b8f4e58..bdf171e 100644
              <Button size='icon-sm' variant='outline' className='size-7 rounded-sm' disabled={locked}
                title={t('编辑')} aria-label={t('编辑')} onClick={() => setModal({ item })}><EditIcon /></Button>
            ) : null}
-@@ -265,15 +271,23 @@ function ProxiesPage() {
+@@ -288,15 +294,23 @@ function ProxiesPage() {
            <Button variant='outline' disabled={locked} onClick={() => void syncClash()}>
              <SyncIcon spinning={snapshot.syncing} />{snapshot.syncing ? t('同步中…') : t('同步 EasyClash')}
            </Button>
@@ -4760,7 +4783,7 @@ index b8f4e58..bdf171e 100644
        {selectedCount ? <div className='batch-bar active'>
          <span className='batch-count'>{t('已选')} <b>{selectedCount}</b> {t('个')}</span>
          <div className='batch-actions'>
-@@ -338,7 +352,7 @@ function ProxiesPage() {
+@@ -363,7 +377,7 @@ function ProxiesPage() {
            await executeBatchRemove(deleteTarget.items, deleteTarget.skipped, options)
          }
        }} /> : null}
@@ -4770,10 +4793,10 @@ index b8f4e58..bdf171e 100644
  }
  
 diff --git a/desktop-tauri/ui-islands/src/islands/proxies-state.ts b/desktop-tauri/ui-islands/src/islands/proxies-state.ts
-index e33de90..ade93b0 100644
+index df99d3d..928d426 100644
 --- a/desktop-tauri/ui-islands/src/islands/proxies-state.ts
 +++ b/desktop-tauri/ui-islands/src/islands/proxies-state.ts
-@@ -57,7 +57,10 @@ export type ProxyTestResult = {
+@@ -64,7 +64,10 @@ export type ProxyTestResult = {
  
  export type ProxySettings = {
    testUrl?: string
@@ -4785,7 +4808,7 @@ index e33de90..ade93b0 100644
  }
  
  /* ─── 桥（只声明本页用到的成员；不 declare global，理由见 accounts-shared）─── */
-@@ -115,6 +118,10 @@ export function itemName(item: ProxyPoolItem | null | undefined): string {
+@@ -133,6 +136,10 @@ export function itemName(item: ProxyPoolItem | null | undefined): string {
  }
  
  export function canRemoveItem(item: ProxyPoolItem): boolean {
@@ -4796,7 +4819,7 @@ index e33de90..ade93b0 100644
    return typeof item.deletable === 'boolean' ? item.deletable : item.source !== 'clash'
  }
  
-@@ -314,6 +321,10 @@ export async function executeRemoveItem(
+@@ -391,6 +398,10 @@ export async function executeRemoveItem(
      toast(t('该代理正在与 EasyClash 同步，不能删除（请到 EasyClash 里删）'), 'err')
      return false
    }
@@ -4804,10 +4827,10 @@ index e33de90..ade93b0 100644
 +    toast(t('只读：在「订阅管理」里改'), 'err')
 +    return false
 +  }
+   const scope = getScope()
    const bridge = wb().workbuddyDesktop
-   if (typeof bridge?.removeProxyPoolItem !== 'function') return false
-   const pending = new Set(state.pending)
-@@ -385,7 +396,7 @@ export function prepareBatchRemove(): { deletable: ProxyPoolItem[]; skipped: num
+   const remover = scope === 'client' ? bridge?.removeClientProxyPoolItem : bridge?.removeProxyPoolItem
+@@ -470,7 +481,7 @@ export function prepareBatchRemove(): { deletable: ProxyPoolItem[]; skipped: num
    const deletable = picked.filter(canRemoveItem)
    const skipped = picked.length - deletable.length
    if (!deletable.length) {
@@ -4816,7 +4839,7 @@ index e33de90..ade93b0 100644
      return null
    }
    return { deletable, skipped }
-@@ -423,7 +434,7 @@ export async function executeBatchRemove(
+@@ -512,7 +523,7 @@ export async function executeBatchRemove(
    patch({ batchBusy: false, batchProgress: null })
    const parts = [t('已删除 {n} 个代理', { n: done })]
    if (updateProxyReset) parts.push(t('更新出网线路已恢复为默认线路'))
@@ -4825,17 +4848,15 @@ index e33de90..ade93b0 100644
    if (failed) parts.push(t('失败 {n} 个（{reason}）', { n: failed, reason: firstError }))
    toast(failed ? parts.join(t('，')) : `✅ ${parts.join(t('，'))}`, failed ? 'err' : 'ok')
    if (updateProxyResetSaveFailed) {
-@@ -462,7 +473,9 @@ export async function loadSettings(): Promise<ProxySettings | null> {
+@@ -569,7 +580,7 @@ export async function loadSettings(targetScope: ProxyScope = state.scope): Promi
  }
  
- export async function saveSettings(payload: {
--  testUrl: string
-+  testUrl?: string
-+  listenerPortBase?: number
-+  listenerPortEnd?: number
- }): Promise<ProxySettings> {
-   const bridge = wb().workbuddyDesktop
-   if (typeof bridge?.saveProxySettings !== 'function') {
+ export async function saveSettings(
+-  payload: { testUrl: string },
++  payload: { testUrl?: string; listenerPortBase?: number; listenerPortEnd?: number },
+   targetScope: ProxyScope = state.scope,
+ ): Promise<ProxySettings> {
+   const scope = resolveScope(targetScope)
 diff --git a/desktop-tauri/ui-islands/src/islands/proxies-sub-state.ts b/desktop-tauri/ui-islands/src/islands/proxies-sub-state.ts
 new file mode 100644
 index 0000000..6eade62

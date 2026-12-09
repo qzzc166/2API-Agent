@@ -26,9 +26,9 @@ on:
         default: check
         required: true
       upstream_ref:
-        description: '上游 tag / 分支（默认 v3.6.3）'
+        description: '上游 tag / 分支（默认 v3.6.6）'
         type: string
-        default: v3.6.3
+        default: v3.6.6
         required: false
   push:
     branches: [main]
@@ -42,7 +42,7 @@ concurrency:
 
 env:
   UPSTREAM_REPO: aimod-cc/Agent2API
-  UPSTREAM_REF: ${{ inputs.upstream_ref || 'v3.6.3' }}
+  UPSTREAM_REF: ${{ inputs.upstream_ref || 'v3.6.6' }}
   PATCH_FILE: patches/0001-subscription.patch
 
 jobs:
@@ -167,9 +167,9 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $bytes = [System.IO.File]::ReadAllBytes((Resolve-Path 'out/agent2api.exe'))
           $text = [System.Text.Encoding]::UTF8.GetString($bytes)
-          # 每一条都必须在「3.6.3 源码 + 3.1.0 订阅文件」里真实存在，且能进二进制；
+          # 每一条都必须在「上游源码 + 3.1.0 订阅文件」里真实存在，且能进二进制；
           # 别写凭记忆想当然的文案（曾误加「已接管上次运行遗留的内核」，那是 3.5/3.6.1
-          # 独有、3.6.3 已删的字符串，结果白判了一轮）。
+          # 独有、后来的上游已删的字符串，结果白判了一轮）。
           $need = @(
             '/api/subscriptions/kernel/',   # 后端订阅路由
             '订阅管理',                      # 前端入口文案
