@@ -1,5 +1,5 @@
 diff --git a/desktop-tauri/src-tauri/server/Cargo.toml b/desktop-tauri/src-tauri/server/Cargo.toml
-index 9792bbd..3d67511 100644
+index 39644df..6deddd7 100644
 --- a/desktop-tauri/src-tauri/server/Cargo.toml
 +++ b/desktop-tauri/src-tauri/server/Cargo.toml
 @@ -132,6 +132,8 @@ tokio-util = { version = "0.7", features = ["io"] }
@@ -12,10 +12,10 @@ index 9792bbd..3d67511 100644
  # 本地隐私脱敏：离线校验钱包私钥格式与邮箱顶级域名，不联网、不导出密钥。
  bs58 = { version = "0.5", features = ["check"] }
 diff --git a/desktop-tauri/src-tauri/server/src/server/api/mod.rs b/desktop-tauri/src-tauri/server/src/server/api/mod.rs
-index 7c7e4a8..7469f6f 100644
+index 7cee8ef..b0c8ac8 100644
 --- a/desktop-tauri/src-tauri/server/src/server/api/mod.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/api/mod.rs
-@@ -219,6 +219,7 @@ pub mod sidebar_layout;
+@@ -222,6 +222,7 @@ pub mod sidebar_layout;
  pub mod stats_api;
  pub mod storage_api;
  pub mod stream_keepalive;
@@ -24,10 +24,10 @@ index 7c7e4a8..7469f6f 100644
  pub mod update;
  pub mod upgrade_api;
 diff --git a/desktop-tauri/src-tauri/server/src/server/api/proxies.rs b/desktop-tauri/src-tauri/server/src/server/api/proxies.rs
-index 3b8fc9a..9166ef8 100644
+index 81f7d9e..f3270c1 100644
 --- a/desktop-tauri/src-tauri/server/src/server/api/proxies.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/api/proxies.rs
-@@ -239,17 +239,125 @@ pub async fn pool_enable(state: &ServerState, body: &Bytes) -> Response {
+@@ -269,17 +269,125 @@ pub async fn pool_enable(state: &ServerState, body: &Bytes) -> Response {
      let Some(enabled) = payload.get("enabled").and_then(Value::as_bool) else {
          return management_error(400, "缺少 enabled（true / false）");
      };
@@ -651,10 +651,10 @@ index 0000000..ea4dfeb
 +    ok_json(status)
 +}
 diff --git a/desktop-tauri/src-tauri/server/src/server/config/mod.rs b/desktop-tauri/src-tauri/server/src/server/config/mod.rs
-index 22c0377..7531ae4 100644
+index f7afc34..8af14cf 100644
 --- a/desktop-tauri/src-tauri/server/src/server/config/mod.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/config/mod.rs
-@@ -296,6 +296,11 @@ pub struct RuntimeConfig {
+@@ -302,6 +302,11 @@ pub struct RuntimeConfig {
      /// `core::proxies::resolve_account_proxy`（同一条路）。低频字段（每次
      /// 检查 / 下载发起时读一次），不值得为它发明解析层，存原始值即可。
      update_proxy: Option<Value>,
@@ -666,7 +666,7 @@ index 22c0377..7531ae4 100644
      /// 正式版与 beta 的关注策略；与当前安装版本无关。
      update_channels: UpdateChannels,
      /// 磁盘上那份 JSON 对象（含未知字段），写盘时的全量底稿
-@@ -718,6 +723,13 @@ fn build(raw: Map<String, Value>) -> RuntimeConfig {
+@@ -725,6 +730,13 @@ fn build(raw: Map<String, Value>) -> RuntimeConfig {
              .get(KEY_UPDATE_PROXY)
              .filter(|value| !value.is_null())
              .cloned(),
@@ -680,7 +680,7 @@ index 22c0377..7531ae4 100644
          update_channels: UpdateChannels::from_raw(&raw),
          raw,
      }
-@@ -2371,6 +2383,78 @@ pub fn set_update_proxy(proxy: Option<Value>) -> bool {
+@@ -2406,6 +2418,78 @@ pub fn set_update_proxy(proxy: Option<Value>) -> bool {
      })
  }
  
@@ -760,7 +760,7 @@ index 22c0377..7531ae4 100644
  
  /// 写入系统提示词设置（模式 + 文件 + 界面正文），并**按新值重新解析一遍生效文本**。
 diff --git a/desktop-tauri/src-tauri/server/src/server/config/types.rs b/desktop-tauri/src-tauri/server/src/server/config/types.rs
-index 45bc2fc..555457e 100644
+index 1ee09e1..033c8fa 100644
 --- a/desktop-tauri/src-tauri/server/src/server/config/types.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/config/types.rs
 @@ -75,6 +75,19 @@ pub const KEY_DEBUG_DIR: &str = "debugDir";
@@ -1234,7 +1234,7 @@ index bd479ac..c9d96e6 100644
              Some(crate::server::core::proxies::ProxyResolution::Resolved(_)) => Ok(()),
              Some(crate::server::core::proxies::ProxyResolution::Failed(reason)) => Err(reason),
 diff --git a/desktop-tauri/src-tauri/server/src/server/core/proxy_settings.rs b/desktop-tauri/src-tauri/server/src/server/core/proxy_settings.rs
-index 30c32e9..280e0da 100644
+index a0ea816..77ae2cf 100644
 --- a/desktop-tauri/src-tauri/server/src/server/core/proxy_settings.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/core/proxy_settings.rs
 @@ -1,5 +1,6 @@
@@ -1248,7 +1248,7 @@ index 30c32e9..280e0da 100644
 @@ -9,6 +10,10 @@ use crate::server::db::Db;
  
  pub const KV_KEY: &str = "proxySettings";
- pub const DEFAULT_TEST_URL: &str = "https://www.google.com/";
+ pub const DEFAULT_TEST_URL: &str = "https://www.google.com/generate_204";
 +
 +/// 节点监听端口范围的默认值（与历史编译期常量一致，迁移语义：没存过 = 默认）
 +pub const DEFAULT_LISTENER_PORT_BASE: u16 = 19101;
@@ -4031,7 +4031,7 @@ index 0000000..081d914
 +    crate::server::core::sub_kernel::installed() && has_enabled()
 +}
 diff --git a/desktop-tauri/src-tauri/server/src/server/db/schema.rs b/desktop-tauri/src-tauri/server/src/server/db/schema.rs
-index 57ba803..2219220 100644
+index a49a7fe..0f05a2a 100644
 --- a/desktop-tauri/src-tauri/server/src/server/db/schema.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/db/schema.rs
 @@ -188,7 +188,8 @@ pub const RESERVED_KV_KEYS: &[&str] = &[
@@ -4045,10 +4045,10 @@ index 57ba803..2219220 100644
      // models.dev 模型元数据的刷新结果（core::model_meta::snapshot）：整份
      // 「上次成功拉到的精简索引」一个键（文件形态与内嵌快照逐字相同，生成口径见
 diff --git a/desktop-tauri/src-tauri/server/src/server/http.rs b/desktop-tauri/src-tauri/server/src/server/http.rs
-index 46ff12b..523059b 100644
+index 79ef507..b2dbd52 100644
 --- a/desktop-tauri/src-tauri/server/src/server/http.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/http.rs
-@@ -75,10 +75,6 @@ const CORS_HEADERS: &str =
+@@ -74,10 +74,6 @@ const CORS_HEADERS: &str =
  ///
  /// 分端口部署（headless 设了 `AGENT2API_PANEL_PORT`）时不要用本函数：
  /// 用 [`panel_router`] + [`gateway_router`] 各挂一个监听（见 `mod::start`）。
@@ -4059,7 +4059,7 @@ index 46ff12b..523059b 100644
  async fn retired_provider_login() -> Response {
      errors::management_error(410, "请从添加账号页面选择当前提供商声明的登录方式；旧版默认登录入口已停止支持。")
  }
-@@ -565,9 +561,9 @@ fn panel_router_inner(state: ServerState, include_health: bool) -> Router {
+@@ -569,9 +565,9 @@ fn panel_router_inner(state: ServerState, include_health: bool) -> Router {
          .route("/api/proxies/pool/test", any(api::accounts::proxies_entry))
          .route("/api/proxies/pool/sync-clash", any(api::accounts::proxies_entry))
          .route("/api/proxies/settings", any(api::accounts::proxies_entry))
@@ -4073,10 +4073,10 @@ index 46ff12b..523059b 100644
          // 六条都挂在 protected（Node 版每条都调了 checkApiKey），
          // 失败时的 body 是 OpenAI 风格（那几条在 server.mjs 的大 try 里）
 diff --git a/desktop-tauri/src-tauri/server/src/server/mod.rs b/desktop-tauri/src-tauri/server/src/server/mod.rs
-index 5049c28..388d5c5 100644
+index 4bcb228..373c733 100644
 --- a/desktop-tauri/src-tauri/server/src/server/mod.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/mod.rs
-@@ -418,6 +418,10 @@ impl ServerState {
+@@ -419,6 +419,10 @@ impl ServerState {
          core::proxy_pool::install(db.clone());
          core::task_plugins::install(db.clone());
          core::proxy_settings::install(db.clone());
@@ -4087,7 +4087,7 @@ index 5049c28..388d5c5 100644
          // 先装云同步设置；自动同步须等账号迁移完成后启动，不能上传半份启动状态。
          core::cloud_sync::install(db.clone());
          // 模型清单的持久化缓存：把**同一个 `Db`** 传进去（与配置 / 日志库 /
-@@ -506,6 +510,25 @@ impl ServerState {
+@@ -507,6 +511,25 @@ impl ServerState {
          // trait 方法，签名里只有一个插件不用的 &AccountStore）。装一个进程级
          // 句柄，见 `account_store::plugin_accounts::shared`。
          core::account_store::plugin_accounts::install_shared(store.clone());
@@ -4114,10 +4114,10 @@ index 5049c28..388d5c5 100644
          let login = LoginService::new(store.clone());
          let billing = BillingService::new(auth.clone());
 diff --git a/desktop-tauri/src-tauri/src/bridge.rs b/desktop-tauri/src-tauri/src/bridge.rs
-index b773cd0..d6e8376 100644
+index 9089ae0..b359db0 100644
 --- a/desktop-tauri/src-tauri/src/bridge.rs
 +++ b/desktop-tauri/src-tauri/src/bridge.rs
-@@ -587,6 +587,35 @@ const BRIDGE_JS: &str = r#"
+@@ -595,6 +595,35 @@ const BRIDGE_JS: &str = r#"
      // POST 是整份表单、非法形状 400 + 一句可读的中文。
      getProxySettings: () => call('GET', '/api/proxies/settings'),
      saveProxySettings: payload => call('POST', '/api/proxies/settings', payload || {}),
@@ -4667,23 +4667,19 @@ index 0000000..f6bfe3b
 +  )
 +}
 diff --git a/desktop-tauri/ui-islands/src/islands/proxies-page.tsx b/desktop-tauri/ui-islands/src/islands/proxies-page.tsx
-index f0d4739..b82dec2 100644
+index 2ec5b5f..084eea4 100644
 --- a/desktop-tauri/ui-islands/src/islands/proxies-page.tsx
 +++ b/desktop-tauri/ui-islands/src/islands/proxies-page.tsx
-@@ -18,31 +18,27 @@ import {
-   togglePick, wb, type ProxyPoolItem, type ProxyScope,
- } from './proxies-state'
- import { ProxyDeleteDialog, ProxyModal, ProxySettingsModal, type ProxyDeleteTarget } from './proxies-dialogs'
+@@ -22,27 +22,23 @@ import { COL_CLASS, closeColumnPanel, headerAlign as proxyHeaderAlign, repaintCo
+ import { TableFooter, useClientPaging } from './table-shell'
+ import { t } from '../i18n'
+ import { formatProxyUsageAccount, proxyServiceLabels } from '../../../ui-shared/proxy-usage'
+-import { shouldShowProxyRetirement } from '../../../ui-shared/proxy-retirement'
+-import { ProxyRetirementDialog } from '../../../ui-shared/proxy-retirement-dialog'
 +import { KernelBar, SubscriptionManagerDialog } from './proxies-sub-view'
 +import {
 +  getSnapshot as getSubSnapshot, loadSection, subscribe as subscribeSubs,
 +} from './proxies-sub-state'
- import { COL_CLASS, closeColumnPanel, repaintColumnWidths, setupColumns, visibleColumns } from './proxies-columns'
- import { TableFooter, useClientPaging } from './table-shell'
- import { t } from '../i18n'
- import { proxyServiceLabels } from '../../../ui-shared/proxy-usage'
--import { shouldShowProxyRetirement } from '../../../ui-shared/proxy-retirement'
--import { ProxyRetirementDialog } from '../../../ui-shared/proxy-retirement-dialog'
  
 -let noticeRevision = 0
 -const noticeListeners = new Set<() => void>()
@@ -4736,7 +4732,7 @@ index f0d4739..b82dec2 100644
              {item.nonDirect ? <>
                <span className='opacity-45' aria-hidden='true'>·</span>
                <span className='shrink-0' title={t('先经过系统代理，再连接到此代理')}>{t('非直连')}</span>
-@@ -193,7 +195,9 @@ function ProxiesPage() {
+@@ -221,7 +223,9 @@ function ProxiesPage() {
              ? item.sourceEnabled === false ? t('这条在 EasyClash 里是停用的，本页启用不生效 —— 到 EasyClash 里打开它')
                : clashBroken ? t('未检测到对应的 EasyClash 端口；可关闭开关或直接删除清理')
                  : t('禁用后本端不再用它（引用它的账号回退直连）；端口在 EasyClash 侧，不受影响')
@@ -4747,7 +4743,7 @@ index f0d4739..b82dec2 100644
            aria-label={t('启用「{name}」', { name: item.name || t('未命名') })}
            onCheckedChange={next => void toggleItem(item, next)} />
        }
-@@ -239,7 +243,9 @@ function ProxiesPage() {
+@@ -267,7 +271,9 @@ function ProxiesPage() {
          /* 「测试」压在最右边：整列右对齐，于是它永远贴着表格右缘 ——
             编辑 / 删除留在它左边，统一等高带框，默认清晰可辨 */
          return <div className='row-actions'>
@@ -4758,7 +4754,7 @@ index f0d4739..b82dec2 100644
              <Button size='icon-sm' variant='outline' className='size-7 rounded-sm' disabled={locked}
                title={t('编辑')} aria-label={t('编辑')} onClick={() => setModal({ item })}><EditIcon /></Button>
            ) : null}
-@@ -288,15 +294,23 @@ function ProxiesPage() {
+@@ -316,15 +322,23 @@ function ProxiesPage() {
            <Button variant='outline' disabled={locked} onClick={() => void syncClash()}>
              <SyncIcon spinning={snapshot.syncing} />{snapshot.syncing ? t('同步中…') : t('同步 EasyClash')}
            </Button>
@@ -4783,7 +4779,7 @@ index f0d4739..b82dec2 100644
        {selectedCount ? <div className='batch-bar active'>
          <span className='batch-count'>{t('已选')} <b>{selectedCount}</b> {t('个')}</span>
          <div className='batch-actions'>
-@@ -363,7 +377,7 @@ function ProxiesPage() {
+@@ -392,7 +406,7 @@ function ProxiesPage() {
            await executeBatchRemove(deleteTarget.items, deleteTarget.skipped, options)
          }
        }} /> : null}
@@ -4793,7 +4789,7 @@ index f0d4739..b82dec2 100644
  }
  
 diff --git a/desktop-tauri/ui-islands/src/islands/proxies-state.ts b/desktop-tauri/ui-islands/src/islands/proxies-state.ts
-index df99d3d..928d426 100644
+index b3c6c0e..df6f7f9 100644
 --- a/desktop-tauri/ui-islands/src/islands/proxies-state.ts
 +++ b/desktop-tauri/ui-islands/src/islands/proxies-state.ts
 @@ -64,7 +64,10 @@ export type ProxyTestResult = {

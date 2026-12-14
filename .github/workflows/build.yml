@@ -26,9 +26,9 @@ on:
         default: check
         required: true
       upstream_ref:
-        description: '上游 tag / 分支（默认 v3.6.6）'
+        description: '上游 tag / 分支（默认 v3.6.9）'
         type: string
-        default: v3.6.6
+        default: v3.6.9
         required: false
   push:
     branches: [main]
@@ -42,7 +42,7 @@ concurrency:
 
 env:
   UPSTREAM_REPO: aimod-cc/Agent2API
-  UPSTREAM_REF: ${{ inputs.upstream_ref || 'v3.6.6' }}
+  UPSTREAM_REF: ${{ inputs.upstream_ref || 'v3.6.9' }}
   PATCH_FILE: patches/0001-subscription.patch
 
 jobs:
