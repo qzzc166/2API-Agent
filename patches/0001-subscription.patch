@@ -1,5 +1,5 @@
 diff --git a/desktop-tauri/src-tauri/server/Cargo.toml b/desktop-tauri/src-tauri/server/Cargo.toml
-index 91d378d..d65ea6f 100644
+index e408edd..6254e59 100644
 --- a/desktop-tauri/src-tauri/server/Cargo.toml
 +++ b/desktop-tauri/src-tauri/server/Cargo.toml
 @@ -136,6 +136,8 @@ tokio-util = { version = "0.7", features = ["io"] }
