@@ -1,8 +1,8 @@
 diff --git a/desktop-tauri/src-tauri/server/Cargo.toml b/desktop-tauri/src-tauri/server/Cargo.toml
-index 39644df..6deddd7 100644
+index 91d378d..d65ea6f 100644
 --- a/desktop-tauri/src-tauri/server/Cargo.toml
 +++ b/desktop-tauri/src-tauri/server/Cargo.toml
-@@ -132,6 +132,8 @@ tokio-util = { version = "0.7", features = ["io"] }
+@@ -136,6 +136,8 @@ tokio-util = { version = "0.7", features = ["io"] }
  bytes = "1"
  # CatPaw 适配器的内联图片压缩（providers/catpaw/image_compress.rs）
  image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
@@ -650,23 +650,11 @@ index 0000000..ea4dfeb
 +    logging::log("[Subscription]", "🗑️ 删除代理内核（停进程 + 清内核目录）");
 +    ok_json(status)
 +}
-diff --git a/desktop-tauri/src-tauri/server/src/server/config/mod.rs b/desktop-tauri/src-tauri/server/src/server/config/mod.rs
-index f7afc34..8af14cf 100644
---- a/desktop-tauri/src-tauri/server/src/server/config/mod.rs
-+++ b/desktop-tauri/src-tauri/server/src/server/config/mod.rs
-@@ -302,6 +302,11 @@ pub struct RuntimeConfig {
-     /// `core::proxies::resolve_account_proxy`（同一条路）。低频字段（每次
-     /// 检查 / 下载发起时读一次），不值得为它发明解析层，存原始值即可。
-     update_proxy: Option<Value>,
-+    /// 代理内核的存放目录（用户原样填的路径，绝对路径判定在读侧
-+    /// `core::sub_kernel::kernel_dir`；None = 默认目录）。
-+    kernel_dir: Option<String>,
-+    /// 代理内核的下载线路（形状同 `update_proxy`；None = 默认链）。
-+    kernel_proxy: Option<Value>,
-     /// 正式版与 beta 的关注策略；与当前安装版本无关。
-     update_channels: UpdateChannels,
-     /// 磁盘上那份 JSON 对象（含未知字段），写盘时的全量底稿
-@@ -725,6 +730,13 @@ fn build(raw: Map<String, Value>) -> RuntimeConfig {
+diff --git a/desktop-tauri/src-tauri/server/src/server/config/load.rs b/desktop-tauri/src-tauri/server/src/server/config/load.rs
+index 46c715f..4e9f87b 100644
+--- a/desktop-tauri/src-tauri/server/src/server/config/load.rs
++++ b/desktop-tauri/src-tauri/server/src/server/config/load.rs
+@@ -268,6 +268,13 @@ pub(super) fn build(raw: Map<String, Value>) -> RuntimeConfig {
              .get(KEY_UPDATE_PROXY)
              .filter(|value| !value.is_null())
              .cloned(),
@@ -680,7 +668,27 @@ index f7afc34..8af14cf 100644
          update_channels: UpdateChannels::from_raw(&raw),
          raw,
      }
-@@ -2406,6 +2418,78 @@ pub fn set_update_proxy(proxy: Option<Value>) -> bool {
+diff --git a/desktop-tauri/src-tauri/server/src/server/config/runtime.rs b/desktop-tauri/src-tauri/server/src/server/config/runtime.rs
+index 11c0e9c..3f98e5e 100644
+--- a/desktop-tauri/src-tauri/server/src/server/config/runtime.rs
++++ b/desktop-tauri/src-tauri/server/src/server/config/runtime.rs
+@@ -176,6 +176,11 @@ pub struct RuntimeConfig {
+     /// `core::proxies::resolve_account_proxy`（同一条路）。低频字段（每次
+     /// 检查 / 下载发起时读一次），不值得为它发明解析层，存原始值即可。
+     pub(super) update_proxy: Option<Value>,
++    /// 代理内核的存放目录（用户原样填的路径，绝对路径判定在读侧
++    /// `core::sub_kernel::kernel_dir`；None = 默认目录）。
++    pub(super) kernel_dir: Option<String>,
++    /// 代理内核的下载线路（形状同 `update_proxy`；None = 默认链）。
++    pub(super) kernel_proxy: Option<Value>,
+     /// 正式版与 beta 的关注策略；与当前安装版本无关。
+     pub(super) update_channels: UpdateChannels,
+     /// 磁盘上那份 JSON 对象（含未知字段），写盘时的全量底稿
+diff --git a/desktop-tauri/src-tauri/server/src/server/config/settings_ops.rs b/desktop-tauri/src-tauri/server/src/server/config/settings_ops.rs
+index 51fdf4d..40e9de6 100644
+--- a/desktop-tauri/src-tauri/server/src/server/config/settings_ops.rs
++++ b/desktop-tauri/src-tauri/server/src/server/config/settings_ops.rs
+@@ -290,6 +290,78 @@ pub fn set_update_proxy(proxy: Option<Value>) -> bool {
      })
  }
  
@@ -760,7 +768,7 @@ index f7afc34..8af14cf 100644
  
  /// 写入系统提示词设置（模式 + 文件 + 界面正文），并**按新值重新解析一遍生效文本**。
 diff --git a/desktop-tauri/src-tauri/server/src/server/config/types.rs b/desktop-tauri/src-tauri/server/src/server/config/types.rs
-index 1ee09e1..033c8fa 100644
+index bbc9c49..4029d98 100644
 --- a/desktop-tauri/src-tauri/server/src/server/config/types.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/config/types.rs
 @@ -75,6 +75,19 @@ pub const KEY_DEBUG_DIR: &str = "debugDir";
@@ -784,10 +792,10 @@ index 1ee09e1..033c8fa 100644
  ///
  /// 与 `updateStable` 共同筛选 Release，当前安装版本不改变关注范围。
 diff --git a/desktop-tauri/src-tauri/server/src/server/core/mod.rs b/desktop-tauri/src-tauri/server/src/server/core/mod.rs
-index 555f024..cea155e 100644
+index 9504ab0..0a5bcc4 100644
 --- a/desktop-tauri/src-tauri/server/src/server/core/mod.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/core/mod.rs
-@@ -147,6 +147,8 @@ pub mod scheduled_tasks;
+@@ -149,6 +149,8 @@ pub mod scheduled_tasks;
  // 见该模块头
  pub mod sidebar_layout;
  pub mod stream_keepalive;
@@ -4031,7 +4039,7 @@ index 0000000..081d914
 +    crate::server::core::sub_kernel::installed() && has_enabled()
 +}
 diff --git a/desktop-tauri/src-tauri/server/src/server/db/schema.rs b/desktop-tauri/src-tauri/server/src/server/db/schema.rs
-index a49a7fe..0f05a2a 100644
+index be1fb32..3ca1253 100644
 --- a/desktop-tauri/src-tauri/server/src/server/db/schema.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/db/schema.rs
 @@ -188,7 +188,8 @@ pub const RESERVED_KV_KEYS: &[&str] = &[
@@ -4045,7 +4053,7 @@ index a49a7fe..0f05a2a 100644
      // models.dev 模型元数据的刷新结果（core::model_meta::snapshot）：整份
      // 「上次成功拉到的精简索引」一个键（文件形态与内嵌快照逐字相同，生成口径见
 diff --git a/desktop-tauri/src-tauri/server/src/server/http.rs b/desktop-tauri/src-tauri/server/src/server/http.rs
-index 79ef507..b2dbd52 100644
+index d285786..781bd2f 100644
 --- a/desktop-tauri/src-tauri/server/src/server/http.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/http.rs
 @@ -74,10 +74,6 @@ const CORS_HEADERS: &str =
@@ -4073,10 +4081,10 @@ index 79ef507..b2dbd52 100644
          // 六条都挂在 protected（Node 版每条都调了 checkApiKey），
          // 失败时的 body 是 OpenAI 风格（那几条在 server.mjs 的大 try 里）
 diff --git a/desktop-tauri/src-tauri/server/src/server/mod.rs b/desktop-tauri/src-tauri/server/src/server/mod.rs
-index 4bcb228..373c733 100644
+index 129bd1f..95f9223 100644
 --- a/desktop-tauri/src-tauri/server/src/server/mod.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/mod.rs
-@@ -419,6 +419,10 @@ impl ServerState {
+@@ -430,6 +430,10 @@ impl ServerState {
          core::proxy_pool::install(db.clone());
          core::task_plugins::install(db.clone());
          core::proxy_settings::install(db.clone());
@@ -4087,7 +4095,7 @@ index 4bcb228..373c733 100644
          // 先装云同步设置；自动同步须等账号迁移完成后启动，不能上传半份启动状态。
          core::cloud_sync::install(db.clone());
          // 模型清单的持久化缓存：把**同一个 `Db`** 传进去（与配置 / 日志库 /
-@@ -507,6 +511,25 @@ impl ServerState {
+@@ -520,6 +524,25 @@ impl ServerState {
          // trait 方法，签名里只有一个插件不用的 &AccountStore）。装一个进程级
          // 句柄，见 `account_store::plugin_accounts::shared`。
          core::account_store::plugin_accounts::install_shared(store.clone());
@@ -4114,10 +4122,10 @@ index 4bcb228..373c733 100644
          let login = LoginService::new(store.clone());
          let billing = BillingService::new(auth.clone());
 diff --git a/desktop-tauri/src-tauri/src/bridge.rs b/desktop-tauri/src-tauri/src/bridge.rs
-index 9089ae0..b359db0 100644
+index 0a19af9..7d9b7a5 100644
 --- a/desktop-tauri/src-tauri/src/bridge.rs
 +++ b/desktop-tauri/src-tauri/src/bridge.rs
-@@ -595,6 +595,35 @@ const BRIDGE_JS: &str = r#"
+@@ -596,6 +596,35 @@ const BRIDGE_JS: &str = r#"
      // POST 是整份表单、非法形状 400 + 一句可读的中文。
      getProxySettings: () => call('GET', '/api/proxies/settings'),
      saveProxySettings: payload => call('POST', '/api/proxies/settings', payload || {}),
