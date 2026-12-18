@@ -1,5 +1,5 @@
 diff --git a/desktop-tauri/src-tauri/server/Cargo.toml b/desktop-tauri/src-tauri/server/Cargo.toml
-index e408edd..6254e59 100644
+index 9ba83b3..163da2a 100644
 --- a/desktop-tauri/src-tauri/server/Cargo.toml
 +++ b/desktop-tauri/src-tauri/server/Cargo.toml
 @@ -136,6 +136,8 @@ tokio-util = { version = "0.7", features = ["io"] }
@@ -12,10 +12,10 @@ index e408edd..6254e59 100644
  # 本地隐私脱敏：离线校验钱包私钥格式与邮箱顶级域名，不联网、不导出密钥。
  bs58 = { version = "0.5", features = ["check"] }
 diff --git a/desktop-tauri/src-tauri/server/src/server/api/mod.rs b/desktop-tauri/src-tauri/server/src/server/api/mod.rs
-index 7cee8ef..b0c8ac8 100644
+index 1a062a0..81d06c8 100644
 --- a/desktop-tauri/src-tauri/server/src/server/api/mod.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/api/mod.rs
-@@ -222,6 +222,7 @@ pub mod sidebar_layout;
+@@ -223,6 +223,7 @@ pub mod sidebar_layout;
  pub mod stats_api;
  pub mod storage_api;
  pub mod stream_keepalive;
@@ -685,7 +685,7 @@ index 11c0e9c..3f98e5e 100644
      pub(super) update_channels: UpdateChannels,
      /// 磁盘上那份 JSON 对象（含未知字段），写盘时的全量底稿
 diff --git a/desktop-tauri/src-tauri/server/src/server/config/settings_ops.rs b/desktop-tauri/src-tauri/server/src/server/config/settings_ops.rs
-index 51fdf4d..40e9de6 100644
+index 62dc621..93fcf56 100644
 --- a/desktop-tauri/src-tauri/server/src/server/config/settings_ops.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/config/settings_ops.rs
 @@ -290,6 +290,78 @@ pub fn set_update_proxy(proxy: Option<Value>) -> bool {
@@ -768,7 +768,7 @@ index 51fdf4d..40e9de6 100644
  
  /// 写入系统提示词设置（模式 + 文件 + 界面正文），并**按新值重新解析一遍生效文本**。
 diff --git a/desktop-tauri/src-tauri/server/src/server/config/types.rs b/desktop-tauri/src-tauri/server/src/server/config/types.rs
-index bbc9c49..4029d98 100644
+index b0779e8..805855b 100644
 --- a/desktop-tauri/src-tauri/server/src/server/config/types.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/config/types.rs
 @@ -75,6 +75,19 @@ pub const KEY_DEBUG_DIR: &str = "debugDir";
@@ -4039,7 +4039,7 @@ index 0000000..081d914
 +    crate::server::core::sub_kernel::installed() && has_enabled()
 +}
 diff --git a/desktop-tauri/src-tauri/server/src/server/db/schema.rs b/desktop-tauri/src-tauri/server/src/server/db/schema.rs
-index be1fb32..3ca1253 100644
+index 27324c6..e1e9d64 100644
 --- a/desktop-tauri/src-tauri/server/src/server/db/schema.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/db/schema.rs
 @@ -188,7 +188,8 @@ pub const RESERVED_KV_KEYS: &[&str] = &[
@@ -4053,7 +4053,7 @@ index be1fb32..3ca1253 100644
      // models.dev 模型元数据的刷新结果（core::model_meta::snapshot）：整份
      // 「上次成功拉到的精简索引」一个键（文件形态与内嵌快照逐字相同，生成口径见
 diff --git a/desktop-tauri/src-tauri/server/src/server/http.rs b/desktop-tauri/src-tauri/server/src/server/http.rs
-index d285786..781bd2f 100644
+index 2005f35..17557a8 100644
 --- a/desktop-tauri/src-tauri/server/src/server/http.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/http.rs
 @@ -74,10 +74,6 @@ const CORS_HEADERS: &str =
@@ -4067,7 +4067,7 @@ index d285786..781bd2f 100644
  async fn retired_provider_login() -> Response {
      errors::management_error(410, "请从添加账号页面选择当前提供商声明的登录方式；旧版默认登录入口已停止支持。")
  }
-@@ -569,9 +565,9 @@ fn panel_router_inner(state: ServerState, include_health: bool) -> Router {
+@@ -570,9 +566,9 @@ fn panel_router_inner(state: ServerState, include_health: bool) -> Router {
          .route("/api/proxies/pool/test", any(api::accounts::proxies_entry))
          .route("/api/proxies/pool/sync-clash", any(api::accounts::proxies_entry))
          .route("/api/proxies/settings", any(api::accounts::proxies_entry))
@@ -4081,7 +4081,7 @@ index d285786..781bd2f 100644
          // 六条都挂在 protected（Node 版每条都调了 checkApiKey），
          // 失败时的 body 是 OpenAI 风格（那几条在 server.mjs 的大 try 里）
 diff --git a/desktop-tauri/src-tauri/server/src/server/mod.rs b/desktop-tauri/src-tauri/server/src/server/mod.rs
-index 129bd1f..95f9223 100644
+index ad721b2..fd40ce3 100644
 --- a/desktop-tauri/src-tauri/server/src/server/mod.rs
 +++ b/desktop-tauri/src-tauri/server/src/server/mod.rs
 @@ -430,6 +430,10 @@ impl ServerState {
@@ -4122,7 +4122,7 @@ index 129bd1f..95f9223 100644
          let login = LoginService::new(store.clone());
          let billing = BillingService::new(auth.clone());
 diff --git a/desktop-tauri/src-tauri/src/bridge.rs b/desktop-tauri/src-tauri/src/bridge.rs
-index 0a19af9..7d9b7a5 100644
+index 2ea93d5..2c5b634 100644
 --- a/desktop-tauri/src-tauri/src/bridge.rs
 +++ b/desktop-tauri/src-tauri/src/bridge.rs
 @@ -596,6 +596,35 @@ const BRIDGE_JS: &str = r#"
@@ -4675,10 +4675,10 @@ index 0000000..f6bfe3b
 +  )
 +}
 diff --git a/desktop-tauri/ui-islands/src/islands/proxies-page.tsx b/desktop-tauri/ui-islands/src/islands/proxies-page.tsx
-index 2ec5b5f..084eea4 100644
+index 70211a6..0d5d7cf 100644
 --- a/desktop-tauri/ui-islands/src/islands/proxies-page.tsx
 +++ b/desktop-tauri/ui-islands/src/islands/proxies-page.tsx
-@@ -22,27 +22,23 @@ import { COL_CLASS, closeColumnPanel, headerAlign as proxyHeaderAlign, repaintCo
+@@ -23,27 +23,23 @@ import { COL_CLASS, closeColumnPanel, headerAlign as proxyHeaderAlign, repaintCo
  import { TableFooter, useClientPaging } from './table-shell'
  import { t } from '../i18n'
  import { formatProxyUsageAccount, proxyServiceLabels } from '../../../ui-shared/proxy-usage'
@@ -4716,7 +4716,7 @@ index 2ec5b5f..084eea4 100644
    const [filterOpen, setFilterOpen] = React.useState(false)
    const [keyword, setKeyword] = React.useState('')
    const [protocol, setProtocol] = React.useState('all')
-@@ -73,7 +69,8 @@ function ProxiesPage() {
+@@ -74,7 +70,8 @@ function ProxiesPage() {
    const paging = useClientPaging(shown.length, 'proxies')
    const pageRows = paging.paged ? paging.slice(shown) : shown
  
@@ -4726,7 +4726,7 @@ index 2ec5b5f..084eea4 100644
    React.useEffect(() => { paging.goto(1) }, [scope, query, protocol, status])
    React.useLayoutEffect(() => {
      if (!setupColumns(() => forceTick())) {
-@@ -127,7 +124,12 @@ function ProxiesPage() {
+@@ -128,7 +125,12 @@ function ProxiesPage() {
                    <span className='opacity-45' aria-hidden='true'>·</span>
                    <span className='shrink-0 text-destructive'>{t('已失效')}</span>
                  </span>
@@ -4740,7 +4740,7 @@ index 2ec5b5f..084eea4 100644
              {item.nonDirect ? <>
                <span className='opacity-45' aria-hidden='true'>·</span>
                <span className='shrink-0' title={t('先经过系统代理，再连接到此代理')}>{t('非直连')}</span>
-@@ -221,7 +223,9 @@ function ProxiesPage() {
+@@ -222,7 +224,9 @@ function ProxiesPage() {
              ? item.sourceEnabled === false ? t('这条在 EasyClash 里是停用的，本页启用不生效 —— 到 EasyClash 里打开它')
                : clashBroken ? t('未检测到对应的 EasyClash 端口；可关闭开关或直接删除清理')
                  : t('禁用后本端不再用它（引用它的账号回退直连）；端口在 EasyClash 侧，不受影响')
@@ -4751,7 +4751,7 @@ index 2ec5b5f..084eea4 100644
            aria-label={t('启用「{name}」', { name: item.name || t('未命名') })}
            onCheckedChange={next => void toggleItem(item, next)} />
        }
-@@ -267,7 +271,9 @@ function ProxiesPage() {
+@@ -268,7 +272,9 @@ function ProxiesPage() {
          /* 「测试」压在最右边：整列右对齐，于是它永远贴着表格右缘 ——
             编辑 / 删除留在它左边，统一等高带框，默认清晰可辨 */
          return <div className='row-actions'>
@@ -4762,7 +4762,7 @@ index 2ec5b5f..084eea4 100644
              <Button size='icon-sm' variant='outline' className='size-7 rounded-sm' disabled={locked}
                title={t('编辑')} aria-label={t('编辑')} onClick={() => setModal({ item })}><EditIcon /></Button>
            ) : null}
-@@ -316,15 +322,23 @@ function ProxiesPage() {
+@@ -317,15 +323,23 @@ function ProxiesPage() {
            <Button variant='outline' disabled={locked} onClick={() => void syncClash()}>
              <SyncIcon spinning={snapshot.syncing} />{snapshot.syncing ? t('同步中…') : t('同步 EasyClash')}
            </Button>
@@ -4787,7 +4787,7 @@ index 2ec5b5f..084eea4 100644
        {selectedCount ? <div className='batch-bar active'>
          <span className='batch-count'>{t('已选')} <b>{selectedCount}</b> {t('个')}</span>
          <div className='batch-actions'>
-@@ -392,7 +406,7 @@ function ProxiesPage() {
+@@ -393,7 +407,7 @@ function ProxiesPage() {
            await executeBatchRemove(deleteTarget.items, deleteTarget.skipped, options)
          }
        }} /> : null}
